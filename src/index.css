@@ -24,6 +24,7 @@ html {
 body {
   margin: 0;
   min-width: 320px;
+  overscroll-behavior-y: none;
 }
 
 button,
@@ -39,4 +40,12 @@ button {
 
 #root {
   min-height: 100dvh;
+}
+
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.safe-toast {
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
 }

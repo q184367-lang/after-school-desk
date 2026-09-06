@@ -2,6 +2,8 @@
 
 面向晚托班老师的手机端 AI 家长反馈工具。老师填写学生当天情况后，系统生成一段可以直接发给家长的今日学习反馈。
 
+当前版本支持草稿自动恢复、常用问题快捷填写、历史反馈查看、保存并继续下一位学生，以及 Safari 复制降级提示。
+
 ## 本地运行
 
 ```bash
@@ -63,7 +65,10 @@ npm run cf:build
 ```bash
 npm run lint
 npm run cf:functions:check
+npm run qa:mobile
 ```
+
+运行 `qa:mobile` 前需保持本地开发服务处于运行状态。测试会覆盖 375px～430px 手机宽度下的核心操作流程。
 
 ## 部署到 Cloudflare Pages
 

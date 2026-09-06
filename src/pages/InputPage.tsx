@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react'
-import { BookOpen, Sparkles } from 'lucide-react'
+import { BookOpen, Sparkles, WandSparkles } from 'lucide-react'
 import { Button } from '../components/Button'
 import { Header } from '../components/Header'
 import { SegmentedChoice } from '../components/SegmentedChoice'
@@ -35,6 +35,8 @@ const performanceOptions: { value: ClassPerformance; label: string }[] = [
   { value: '一般', label: '一般' },
   { value: '需关注', label: '需关注' },
 ]
+const commonProblems = ['计算粗心', '审题不清', '小数除法', '单词掌握不牢']
+const commonNotes = ['提醒后有所改善', '能够主动订正', '完成效率有待提高']
 
 export function InputPage({
   error,
@@ -58,8 +60,17 @@ export function InputPage({
     }))
   }
 
+  function appendNote(value: string) {
+    if (record.notes.includes(value)) {
+      return
+    }
+
+    const prefix = record.notes.trim()
+    update('notes', `${prefix}${prefix ? '；' : ''}${value}。`)
+  }
+
   return (
-    <div className="min-h-dvh pb-28">
+    <div className="min-h-dvh pb-36">
       <Header title="今日学生反馈" onBack={onBack} />
 
       <section className="grid gap-5 px-5 py-5">
@@ -74,7 +85,7 @@ export function InputPage({
 
         <FieldShell label="年级">
           <select
-            className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-[15px] text-slate-950 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+            className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-950 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
             onChange={(event) => update('grade', event.target.value as Grade)}
             value={record.grade}
           >
@@ -123,6 +134,13 @@ export function InputPage({
           </FieldShell>
         </div>
 
+        <QuickChoices
+          label="常用问题"
+          options={commonProblems}
+          selected={record.mainProblem}
+          onChoose={(value) => update('mainProblem', value)}
+        />
+
         <section className="grid gap-2">
           <h2 className="text-sm font-semibold text-slate-800">课堂表现</h2>
           <SegmentedChoice
@@ -141,6 +159,8 @@ export function InputPage({
           />
         </FieldShell>
 
+        <QuickChoices label="快捷补充" options={commonNotes} onChoose={appendNote} />
+
         {error ? (
           <div className="rounded-2xl border border-orange-100 bg-orange-50 px-4 py-3 text-sm text-orange-700">
             {error}
@@ -148,7 +168,7 @@ export function InputPage({
         ) : null}
       </section>
 
-      <div className="fixed inset-x-0 bottom-0 mx-auto max-w-[430px] border-t border-slate-100 bg-white/95 px-5 pb-5 pt-3 backdrop-blur">
+      <div className="safe-bottom fixed inset-x-0 bottom-0 mx-auto max-w-[430px] border-t border-slate-100 bg-white/95 px-5 pt-3 backdrop-blur">
         {isGenerating ? (
           <div className="mb-3 rounded-2xl bg-blue-50 px-4 py-3 text-center text-sm font-medium text-blue-700">
             正在整理今日学习情况……
@@ -168,6 +188,43 @@ export function InputPage({
             AI 生成家长反馈
           </Button>
         </div>
+      </div>
+    </div>
+  )
+}
+
+function QuickChoices({
+  label,
+  options,
+  selected,
+  onChoose,
+}: {
+  label: string
+  options: string[]
+  selected?: string
+  onChoose: (value: string) => void
+}) {
+  return (
+    <div>
+      <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
+        <WandSparkles className="h-3.5 w-3.5" />
+        {label}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {options.map((option) => (
+          <button
+            className={`min-h-9 rounded-full border px-3 text-sm transition ${
+              selected === option
+                ? 'border-blue-300 bg-blue-50 text-blue-700'
+                : 'border-slate-200 bg-white text-slate-600 active:bg-slate-50'
+            }`}
+            key={option}
+            onClick={() => onChoose(option)}
+            type="button"
+          >
+            {option}
+          </button>
+        ))}
       </div>
     </div>
   )

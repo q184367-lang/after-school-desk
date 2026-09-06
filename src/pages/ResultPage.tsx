@@ -1,4 +1,4 @@
-import { Clipboard, RefreshCcw, Save, UserRound } from 'lucide-react'
+import { ArrowRight, Clipboard, Home, RefreshCcw, Save, UserRound } from 'lucide-react'
 import { Button } from '../components/Button'
 import { Header } from '../components/Header'
 import type { ParentFeedbackResponse, StudentDailyRecord } from '../types/feedback'
@@ -6,26 +6,36 @@ import { copyText } from '../utils/clipboard'
 
 type ResultPageProps = {
   feedback: ParentFeedbackResponse
+  isHistory: boolean
   isGenerating: boolean
   record: StudentDailyRecord
   onBack: () => void
   onCopy: () => void
+  onCopyFailure: () => void
+  onNext: () => void
   onRegenerate: () => void
   onSave: () => void
 }
 
 export function ResultPage({
   feedback,
+  isHistory,
   isGenerating,
   record,
   onBack,
   onCopy,
+  onCopyFailure,
+  onNext,
   onRegenerate,
   onSave,
 }: ResultPageProps) {
   async function handleCopy() {
-    await copyText(feedback.finalText)
-    onCopy()
+    const copied = await copyText(feedback.finalText)
+    if (copied) {
+      onCopy()
+    } else {
+      onCopyFailure()
+    }
   }
 
   return (
@@ -45,7 +55,7 @@ export function ResultPage({
           </div>
         </div>
 
-        <article className="rounded-3xl border border-slate-200 bg-white p-5 text-[16px] leading-8 text-slate-800 shadow-sm">
+        <article className="select-text rounded-3xl border border-slate-200 bg-white p-5 text-[16px] leading-8 text-slate-800 shadow-sm">
           {feedback.finalText}
         </article>
 
@@ -55,15 +65,31 @@ export function ResultPage({
             复制反馈
           </Button>
 
-          <Button className="w-full" disabled={isGenerating} onClick={onRegenerate} variant="secondary">
-            <RefreshCcw className={`h-5 w-5 ${isGenerating ? 'animate-spin' : ''}`} />
-            {isGenerating ? '正在整理今日学习情况……' : '重新生成'}
-          </Button>
+          {isHistory ? (
+            <Button className="w-full" onClick={onBack} variant="secondary">
+              <Home className="h-5 w-5" />
+              返回首页
+            </Button>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <Button disabled={isGenerating} onClick={onRegenerate} variant="secondary">
+                  <RefreshCcw className={`h-5 w-5 ${isGenerating ? 'animate-spin' : ''}`} />
+                  {isGenerating ? '生成中…' : '重新生成'}
+                </Button>
 
-          <Button className="w-full" onClick={onSave} variant="secondary">
-            <Save className="h-5 w-5" />
-            保存记录
-          </Button>
+                <Button onClick={onSave} variant="secondary">
+                  <Save className="h-5 w-5" />
+                  保存记录
+                </Button>
+              </div>
+
+              <Button className="w-full" disabled={isGenerating} onClick={onNext} variant="secondary">
+                保存并继续下一位
+                <ArrowRight className="h-5 w-5" />
+              </Button>
+            </>
+          )}
         </div>
       </section>
     </div>

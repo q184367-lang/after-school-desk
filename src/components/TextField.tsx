@@ -16,7 +16,7 @@ export function FieldShell({ children, label }: FieldShellProps) {
 export function TextField(props: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
-      className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-[15px] text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+      className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
       {...props}
     />
   )
@@ -25,7 +25,7 @@ export function TextField(props: InputHTMLAttributes<HTMLInputElement>) {
 export function TextArea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return (
     <textarea
-      className="min-h-24 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-3 text-[15px] text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+      className="min-h-24 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-3 text-base text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
       {...props}
     />
   )

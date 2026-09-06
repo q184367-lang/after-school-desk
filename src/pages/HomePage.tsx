@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react'
-import { BookCheck, Clock3, FileText, Home, Plus, UserRound, UsersRound } from 'lucide-react'
+import { BookCheck, ChevronRight, Clock3, FilePenLine, FileText, Home, Plus, UserRound, UsersRound } from 'lucide-react'
 import { Button } from '../components/Button'
 import { demoRecords } from '../data/demo'
 import type { SavedFeedbackRecord } from '../types/feedback'
 
 type HomePageProps = {
+  hasDraft: boolean
   records: SavedFeedbackRecord[]
   onCreate: () => void
+  onOpenRecord: (record: SavedFeedbackRecord) => void
+  onResumeDraft: () => void
 }
 
 const pendingRecord = {
@@ -15,7 +18,7 @@ const pendingRecord = {
   status: '待处理',
 }
 
-export function HomePage({ records, onCreate }: HomePageProps) {
+export function HomePage({ hasDraft, records, onCreate, onOpenRecord, onResumeDraft }: HomePageProps) {
   const visibleRecords = records.length > 0 ? records : demoRecords
 
   return (
@@ -50,17 +53,37 @@ export function HomePage({ records, onCreate }: HomePageProps) {
           <Plus className="h-5 w-5" />
           生成今日反馈
         </Button>
+
+        {hasDraft ? (
+          <button
+            className="mt-3 flex min-h-14 w-full items-center rounded-2xl border border-blue-100 bg-blue-50 px-4 text-left text-blue-800"
+            onClick={onResumeDraft}
+            type="button"
+          >
+            <FilePenLine className="mr-3 h-5 w-5 shrink-0" />
+            <span className="flex-1">
+              <span className="block text-sm font-semibold">继续上次填写</span>
+              <span className="mt-0.5 block text-xs text-blue-600">未完成内容已自动保存</span>
+            </span>
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        ) : null}
       </section>
 
       <section className="px-5">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-slate-950">最近记录</h2>
-          <span className="text-sm text-slate-400">演示数据</span>
+          <span className="text-sm text-slate-400">{records.length > 0 ? '保存在本机' : '演示数据'}</span>
         </div>
 
         <div className="grid gap-3">
           {visibleRecords.map((record) => (
-            <RecordCard key={record.id} record={record} status="今日反馈已生成" />
+            <RecordCard
+              key={record.id}
+              record={record}
+              status="今日反馈已生成"
+              onClick={() => onOpenRecord(record)}
+            />
           ))}
           <div className="flex min-h-20 items-center rounded-2xl border border-slate-200 bg-white px-4 shadow-sm">
             <Avatar name={pendingRecord.name} tone="rose" />
@@ -77,7 +100,7 @@ export function HomePage({ records, onCreate }: HomePageProps) {
         </div>
       </section>
 
-      <nav className="fixed inset-x-0 bottom-0 mx-auto grid h-20 max-w-[430px] grid-cols-3 border-t border-slate-100 bg-white/95 px-6 pb-2 pt-2 backdrop-blur">
+      <nav className="safe-bottom fixed inset-x-0 bottom-0 mx-auto grid min-h-20 max-w-[430px] grid-cols-3 border-t border-slate-100 bg-white/95 px-6 pt-2 backdrop-blur">
         <TabItem active icon={<Home className="h-5 w-5" />} label="首页" />
         <TabItem icon={<FileText className="h-5 w-5" />} label="记录" />
         <TabItem icon={<UserRound className="h-5 w-5" />} label="我的" />
@@ -110,9 +133,13 @@ function StatCard({ icon, label, tone, value }: StatCardProps) {
   )
 }
 
-function RecordCard({ record, status }: { record: SavedFeedbackRecord; status: string }) {
+function RecordCard({ record, status, onClick }: { record: SavedFeedbackRecord; status: string; onClick: () => void }) {
   return (
-    <div className="flex min-h-20 items-center rounded-2xl border border-slate-200 bg-white px-4 shadow-sm">
+    <button
+      className="flex min-h-20 w-full items-center rounded-2xl border border-slate-200 bg-white px-4 text-left shadow-sm transition active:bg-slate-50"
+      onClick={onClick}
+      type="button"
+    >
       <Avatar name={record.name} tone="blue" />
       <div className="ml-3 flex-1">
         <p className="font-semibold text-slate-950">
@@ -123,7 +150,8 @@ function RecordCard({ record, status }: { record: SavedFeedbackRecord; status: s
       <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-600">
         {status}
       </span>
-    </div>
+      <ChevronRight className="ml-1 h-4 w-4 shrink-0 text-slate-300" />
+    </button>
   )
 }
 
