@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "cf:build": "npm run build && wrangler pages functions build functions --outfile dist/_worker.js --output-routes-path dist/_routes.json --compatibility-date 2026-09-06",
+    "cf:deploy": "npm run cf:build && wrangler pages deploy dist --project-name xiaofu-ai-demo --branch main",
+    "cf:functions:check": "tsc --ignoreConfig --noEmit --skipLibCheck --types @cloudflare/workers-types --moduleResolution bundler --module esnext --target es2023 --lib ES2023 functions/api/generate.ts",
     "lint": "oxlint",
     "preview": "vite preview"
   },
@@ -25,6 +28,7 @@
     "@vitejs/plugin-react": "^6.1.0",
     "oxlint": "^1.79.0",
     "typescript": "~6.0.2",
-    "vite": "^8.2.2"
+    "vite": "^8.2.2",
+    "wrangler": "^4.129.0"
   }
 }

@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 *.local
+.dev.vars
+.openai/*.tgz
 
 # Editor directories and files
 .vscode/*

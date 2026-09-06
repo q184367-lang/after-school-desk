@@ -6,10 +6,10 @@ const TIMEOUT_MS = 12000
 export async function generateParentFeedback(
   record: StudentDailyRecord,
 ): Promise<ParentFeedbackResponse> {
-  try {
-    const controller = new AbortController()
-    const timeout = window.setTimeout(() => controller.abort(), TIMEOUT_MS)
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), TIMEOUT_MS)
 
+  try {
     const response = await fetch('/api/generate', {
       method: 'POST',
       headers: {
@@ -18,8 +18,6 @@ export async function generateParentFeedback(
       body: JSON.stringify({ record }),
       signal: controller.signal,
     })
-
-    window.clearTimeout(timeout)
 
     if (!response.ok) {
       throw new Error(`Generate request failed: ${response.status}`)
@@ -36,6 +34,8 @@ export async function generateParentFeedback(
       console.info('Using local feedback fallback.', error)
     }
     return generateFallbackFeedback(record)
+  } finally {
+    window.clearTimeout(timeout)
   }
 }
 
