@@ -60,7 +60,7 @@ if ((await page.getByLabel('反馈内容').inputValue()) !== editedFeedback) {
 }
 
 await page.getByLabel('反馈内容').fill('张三今日反馈已由老师再次确认。')
-await page.getByRole('button', { name: '保存修改' }).click()
+await page.getByRole('button', { name: '保存记录' }).click()
 await page.getByText('已保存到最近记录').waitFor()
 await page.getByRole('button', { name: '修改学生情况' }).click()
 if ((await page.getByPlaceholder('请输入学生姓名').inputValue()) !== '张三') {

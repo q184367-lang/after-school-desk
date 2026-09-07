@@ -85,23 +85,27 @@ export function ResultPage({
         </div>
 
         <div className="mt-6 grid gap-3">
-          <Button className="w-full rounded-[18px] text-base" disabled={isGenerating || !hasText} onClick={handleCopy}>
-            <Clipboard className="h-5 w-5" />
-            复制反馈
-          </Button>
+          <div className="grid grid-cols-2 gap-3">
+            <Button
+              className="rounded-[18px] text-base"
+              disabled={isGenerating || !hasText}
+              onClick={handleCopy}
+            >
+              <Clipboard className="h-5 w-5" />
+              复制反馈
+            </Button>
+            <Button disabled={!hasText} onClick={onSave} variant="secondary">
+              <Save className="h-5 w-5" />
+              保存记录
+            </Button>
+          </div>
 
           {isHistory ? (
             <>
-              <div className="grid grid-cols-2 gap-3">
-                <Button disabled={!hasText} onClick={onSave} variant="secondary">
-                  <Save className="h-5 w-5" />
-                  {canDelete ? '保存修改' : '保存到本机'}
-                </Button>
-                <Button onClick={onEditDetails} variant="secondary">
-                  <FilePenLine className="h-5 w-5" />
-                  修改学生情况
-                </Button>
-              </div>
+              <Button onClick={onEditDetails} variant="secondary">
+                <FilePenLine className="h-5 w-5" />
+                修改学生情况
+              </Button>
               {canDelete ? (
                 <Button
                   className="w-full"
@@ -115,17 +119,10 @@ export function ResultPage({
             </>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-3">
-                <Button disabled={isGenerating} onClick={onRegenerate} variant="secondary">
-                  <RefreshCcw className={`h-5 w-5 ${isGenerating ? 'animate-spin' : ''}`} />
-                  {isGenerating ? '生成中…' : '重新生成'}
-                </Button>
-
-                <Button disabled={!hasText} onClick={onSave} variant="secondary">
-                  <Save className="h-5 w-5" />
-                  保存记录
-                </Button>
-              </div>
+              <Button disabled={isGenerating} onClick={onRegenerate} variant="secondary">
+                <RefreshCcw className={`h-5 w-5 ${isGenerating ? 'animate-spin' : ''}`} />
+                {isGenerating ? '生成中…' : '重新生成'}
+              </Button>
 
               <Button className="w-full" disabled={isGenerating} onClick={onNext} variant="secondary">
                 保存并继续下一位
