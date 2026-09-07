@@ -201,6 +201,21 @@ function App() {
     setView('input')
   }
 
+  function handleReturnHome() {
+    if (currentSavedRecord) {
+      const next = saveFeedbackRecord(currentSavedRecord)
+      setRecords(next)
+      clearDailyDraft()
+      setToast({ message: '已保存并返回首页' })
+    }
+
+    setFeedback(null)
+    setIsViewingSaved(false)
+    setRecord(createEmptyRecord(record.grade))
+    setError('')
+    setView('home')
+  }
+
   function handleRecordChange(value: SetStateAction<StudentDailyRecord>) {
     setError('')
     setRecord((current) => {
@@ -246,6 +261,7 @@ function App() {
           onDelete={handleDeleteRecord}
           onEditDetails={handleEditDetails}
           onFeedbackChange={handleFeedbackChange}
+          onHome={handleReturnHome}
           onNext={handleContinueNext}
           onRegenerate={() => handleGenerate(record)}
           onSave={handleSaveRecord}

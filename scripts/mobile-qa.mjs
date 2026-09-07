@@ -44,6 +44,7 @@ const generatedFeedback = await page.getByLabel('反馈内容').inputValue()
 const editedFeedback = `${generatedFeedback} 已由老师确认。`
 await page.getByLabel('反馈内容').fill(editedFeedback)
 await page.screenshot({ path: `${outputDir}/result-390.png`, fullPage: true })
+await page.getByRole('button', { name: '保存并返回首页' }).waitFor()
 
 await page.getByRole('button', { name: '复制反馈' }).click()
 await page.getByText('已复制，可以直接发送给家长').waitFor()

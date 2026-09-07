@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, Clipboard, FilePenLine, RefreshCcw, Save, Trash2, UserRound } from 'lucide-react'
+import { ArrowRight, Clipboard, FilePenLine, House, RefreshCcw, Save, Trash2, UserRound } from 'lucide-react'
 import { Button } from '../components/Button'
 import { Header } from '../components/Header'
 import type { ParentFeedbackResponse, StudentDailyRecord } from '../types/feedback'
@@ -17,6 +17,7 @@ type ResultPageProps = {
   onDelete: () => void
   onEditDetails: () => void
   onFeedbackChange: (value: string) => void
+  onHome: () => void
   onNext: () => void
   onRegenerate: () => void
   onSave: () => void
@@ -34,6 +35,7 @@ export function ResultPage({
   onDelete,
   onEditDetails,
   onFeedbackChange,
+  onHome,
   onNext,
   onRegenerate,
   onSave,
@@ -127,6 +129,11 @@ export function ResultPage({
               <Button className="w-full" disabled={isGenerating} onClick={onNext} variant="secondary">
                 保存并继续下一位
                 <ArrowRight className="h-5 w-5" />
+              </Button>
+
+              <Button className="w-full" disabled={isGenerating || !hasText} onClick={onHome} variant="ghost">
+                <House className="h-5 w-5" />
+                保存并返回首页
               </Button>
             </>
           )}
