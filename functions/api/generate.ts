@@ -2,7 +2,11 @@ import {
   PARENT_FEEDBACK_SYSTEM_PROMPT,
   buildParentFeedbackUserPrompt,
 } from '../../src/prompts/parentFeedback'
-import type { ParentFeedbackResponse, StudentDailyRecord } from '../../src/types/feedback'
+import type {
+  FeedbackPreferences,
+  ParentFeedbackResponse,
+  StudentDailyRecord,
+} from '../../src/types/feedback'
 
 type Env = {
   DEEPSEEK_API_KEY?: string
@@ -47,8 +51,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
     const body = await safeJson(request)
     const record = body?.record
+    const preferences = parsePreferences(body?.preferences)
 
-    if (!isStudentDailyRecord(record)) {
+    if (!isStudentDailyRecord(record) || !preferences) {
       return jsonResponse({ error: 'Invalid student record' }, 400)
     }
 
@@ -70,7 +75,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
           },
           {
             role: 'user',
-            content: buildParentFeedbackUserPrompt(record),
+            content: buildParentFeedbackUserPrompt(record, preferences),
           },
         ],
         temperature: 0.4,
@@ -120,16 +125,33 @@ function jsonResponse(data: unknown, status = 200) {
   })
 }
 
-async function safeJson(request: Request): Promise<{ record?: unknown } | null> {
+async function safeJson(
+  request: Request,
+): Promise<{ preferences?: unknown; record?: unknown } | null> {
   try {
     const raw = await request.text()
     if (raw.length > MAX_REQUEST_BYTES) {
       return null
     }
-    return JSON.parse(raw) as { record?: unknown }
+    return JSON.parse(raw) as { preferences?: unknown; record?: unknown }
   } catch {
     return null
   }
+}
+
+function parsePreferences(value: unknown): FeedbackPreferences | null {
+  if (!value || typeof value !== 'object') {
+    return null
+  }
+
+  const preferences = value as Partial<FeedbackPreferences>
+  if (
+    (preferences.length !== '简短' && preferences.length !== '标准') ||
+    (preferences.tone !== '温和' && preferences.tone !== '客观')
+  ) {
+    return null
+  }
+  return preferences as FeedbackPreferences
 }
 
 function allowRequest(request: Request) {

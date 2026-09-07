@@ -1,8 +1,15 @@
-import type { Grade, SavedFeedbackRecord, StudentDailyInput, StudentDailyRecord } from '../types/feedback'
+import type {
+  FeedbackPreferences,
+  Grade,
+  SavedFeedbackRecord,
+  StudentDailyInput,
+  StudentDailyRecord,
+} from '../types/feedback'
 
 const STORAGE_KEY = 'xiaofu-ai-feedback-records'
 const DRAFT_STORAGE_KEY = 'xiaofu-ai-daily-draft'
 const PREFERRED_GRADE_KEY = 'xiaofu-ai-preferred-grade'
+const FEEDBACK_PREFERENCES_KEY = 'xiaofu-ai-feedback-preferences'
 const MAX_RECORDS = 8
 const GRADES: Grade[] = ['一年级', '二年级', '三年级', '四年级', '五年级', '六年级']
 
@@ -79,6 +86,27 @@ export function loadPreferredGrade(): Grade {
 
 export function savePreferredGrade(grade: Grade) {
   window.localStorage.setItem(PREFERRED_GRADE_KEY, grade)
+}
+
+export function loadFeedbackPreferences(): FeedbackPreferences {
+  try {
+    const raw = window.localStorage.getItem(FEEDBACK_PREFERENCES_KEY)
+    if (!raw) {
+      return { length: '标准', tone: '温和' }
+    }
+
+    const value = JSON.parse(raw) as Partial<FeedbackPreferences>
+    return {
+      length: value.length === '简短' ? '简短' : '标准',
+      tone: value.tone === '客观' ? '客观' : '温和',
+    }
+  } catch {
+    return { length: '标准', tone: '温和' }
+  }
+}
+
+export function saveFeedbackPreferences(preferences: FeedbackPreferences) {
+  window.localStorage.setItem(FEEDBACK_PREFERENCES_KEY, JSON.stringify(preferences))
 }
 
 export function toDailyInput(record: StudentDailyRecord): StudentDailyInput {

@@ -12,6 +12,15 @@ export type ClassPerformance = '优秀' | '良好' | '一般' | '需关注'
 
 export type Subject = '数学' | '语文' | '英语'
 
+export type FeedbackLength = '简短' | '标准'
+
+export type FeedbackTone = '温和' | '客观'
+
+export type FeedbackPreferences = {
+  length: FeedbackLength
+  tone: FeedbackTone
+}
+
 export type StudentDailyInput = {
   name: string
   grade: Grade
@@ -33,6 +42,7 @@ export type ParentFeedbackResponse = {
   issue: string
   suggestion: string
   finalText: string
+  source?: 'ai' | 'fallback'
 }
 
 export type SavedFeedbackRecord = {

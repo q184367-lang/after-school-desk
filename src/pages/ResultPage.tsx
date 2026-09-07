@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { ArrowRight, Clipboard, FilePenLine, House, RefreshCcw, Save, Trash2, UserRound } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, Check, Clipboard, FilePenLine, House, RefreshCcw, Save, Trash2, UserRound } from 'lucide-react'
 import { Button } from '../components/Button'
 import { Header } from '../components/Header'
 import type { ParentFeedbackResponse, StudentDailyRecord } from '../types/feedback'
@@ -10,6 +10,7 @@ type ResultPageProps = {
   feedback: ParentFeedbackResponse
   isHistory: boolean
   isGenerating: boolean
+  isSaved: boolean
   record: StudentDailyRecord
   onBack: () => void
   onCopy: () => void
@@ -28,6 +29,7 @@ export function ResultPage({
   feedback,
   isHistory,
   isGenerating,
+  isSaved,
   record,
   onBack,
   onCopy,
@@ -41,7 +43,17 @@ export function ResultPage({
   onSave,
 }: ResultPageProps) {
   const [deleteArmed, setDeleteArmed] = useState(false)
+  const feedbackRef = useRef<HTMLTextAreaElement>(null)
   const hasText = feedback.finalText.trim().length > 0
+
+  useEffect(() => {
+    const textarea = feedbackRef.current
+    if (!textarea) {
+      return
+    }
+    textarea.style.height = 'auto'
+    textarea.style.height = `${Math.max(224, textarea.scrollHeight)}px`
+  }, [feedback.finalText])
 
   async function handleCopy() {
     const copied = await copyText(feedback.finalText)
@@ -66,6 +78,9 @@ export function ResultPage({
               {record.name} · {record.grade}
             </p>
             <p className="mt-1 text-xs text-slate-400">今日学习反馈</p>
+            {feedback.source === 'fallback' ? (
+              <p className="mt-1 text-xs text-amber-600">本地保障模式 · 可正常编辑和保存</p>
+            ) : null}
           </div>
         </div>
 
@@ -82,6 +97,7 @@ export function ResultPage({
             id="feedback-content"
             maxLength={320}
             onChange={(event) => onFeedbackChange(event.target.value)}
+            ref={feedbackRef}
             value={feedback.finalText}
           />
         </div>
@@ -96,9 +112,9 @@ export function ResultPage({
               <Clipboard className="h-5 w-5" />
               复制反馈
             </Button>
-            <Button disabled={!hasText} onClick={onSave} variant="secondary">
-              <Save className="h-5 w-5" />
-              保存记录
+            <Button disabled={!hasText || isSaved} onClick={onSave} variant="secondary">
+              {isSaved ? <Check className="h-5 w-5" /> : <Save className="h-5 w-5" />}
+              {isSaved ? '已保存' : '保存记录'}
             </Button>
           </div>
 

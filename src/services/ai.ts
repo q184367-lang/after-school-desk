@@ -1,10 +1,11 @@
-import type { ParentFeedbackResponse, StudentDailyRecord } from '../types/feedback'
+import type { FeedbackPreferences, ParentFeedbackResponse, StudentDailyRecord } from '../types/feedback'
 import { generateFallbackFeedback } from './fallback'
 
 const TIMEOUT_MS = 12000
 
 export async function generateParentFeedback(
   record: StudentDailyRecord,
+  preferences: FeedbackPreferences,
 ): Promise<ParentFeedbackResponse> {
   const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), TIMEOUT_MS)
@@ -15,7 +16,7 @@ export async function generateParentFeedback(
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ record }),
+      body: JSON.stringify({ preferences, record }),
       signal: controller.signal,
     })
 
@@ -28,12 +29,12 @@ export async function generateParentFeedback(
       throw new Error('Generate response has an invalid shape')
     }
 
-    return data
+    return { ...data, source: 'ai' }
   } catch (error) {
     if (import.meta.env.DEV) {
       console.info('Using local feedback fallback.', error)
     }
-    return generateFallbackFeedback(record)
+    return generateFallbackFeedback(record, preferences)
   } finally {
     window.clearTimeout(timeout)
   }

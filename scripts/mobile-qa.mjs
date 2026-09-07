@@ -37,9 +37,12 @@ await page.getByRole('button', { name: 'AI 生成家长反馈' }).click()
 await page.getByText('请输入学生姓名').waitFor()
 
 await page.getByRole('button', { name: '使用示例' }).click()
+await page.getByRole('button', { name: '简短', exact: true }).click()
+await page.getByRole('button', { name: '客观', exact: true }).click()
 await page.screenshot({ path: `${outputDir}/input-390.png`, fullPage: true })
 await page.getByRole('button', { name: 'AI 生成家长反馈' }).click()
 await page.getByRole('button', { name: '复制反馈' }).waitFor({ timeout: 15000 })
+await page.getByText('本地保障模式 · 可正常编辑和保存').waitFor()
 const generatedFeedback = await page.getByLabel('反馈内容').inputValue()
 const editedFeedback = `${generatedFeedback} 已由老师确认。`
 await page.getByLabel('反馈内容').fill(editedFeedback)
@@ -63,6 +66,7 @@ if ((await page.getByLabel('反馈内容').inputValue()) !== editedFeedback) {
 await page.getByLabel('反馈内容').fill('张三今日反馈已由老师再次确认。')
 await page.getByRole('button', { name: '保存记录' }).click()
 await page.getByText('已保存到最近记录').waitFor()
+await page.getByRole('button', { name: '已保存' }).waitFor()
 await page.getByRole('button', { name: '修改学生情况' }).click()
 if ((await page.getByPlaceholder('请输入学生姓名').inputValue()) !== '张三') {
   throw new Error('Saved student details were not restored for editing.')
@@ -88,6 +92,12 @@ for (const width of [375, 430]) {
 if (nextStudentName !== '' || retainedGrade !== '五年级') {
   throw new Error(`Next-student reset failed: name=${nextStudentName}, grade=${retainedGrade}`)
 }
+const savedPreferences = await page.evaluate(() =>
+  JSON.parse(localStorage.getItem('xiaofu-ai-feedback-preferences') || '{}'),
+)
+if (savedPreferences.length !== '简短' || savedPreferences.tone !== '客观') {
+  throw new Error(`Feedback preferences were not preserved: ${JSON.stringify(savedPreferences)}`)
+}
 if (consoleErrors.length > 0) {
   throw new Error(`Browser console errors: ${consoleErrors.join('\n')}`)
 }
@@ -95,5 +105,5 @@ if (networkErrors.length > 0) {
   throw new Error(`Unexpected network errors: ${networkErrors.join('\n')}`)
 }
 
-console.log('Mobile QA passed: validation, editable feedback, copy, save, recent student, history edit/delete, detail restore, and 375-430px overflow.')
+console.log('Mobile QA passed: validation, preferences, fallback, editable feedback, copy, save state, recent student, history edit/delete, detail restore, and 375-430px overflow.')
 await browser.close()

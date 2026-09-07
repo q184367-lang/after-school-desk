@@ -7,16 +7,23 @@ import { HomePage } from './pages/HomePage'
 import { InputPage } from './pages/InputPage'
 import { ResultPage } from './pages/ResultPage'
 import { generateParentFeedback } from './services/ai'
-import type { ParentFeedbackResponse, SavedFeedbackRecord, StudentDailyRecord } from './types/feedback'
+import type {
+  FeedbackPreferences,
+  ParentFeedbackResponse,
+  SavedFeedbackRecord,
+  StudentDailyRecord,
+} from './types/feedback'
 import {
   clearDailyDraft,
   deleteFeedbackRecord,
   hasDraftContent,
   loadDailyDraft,
+  loadFeedbackPreferences,
   loadFeedbackRecords,
   loadPreferredGrade,
   saveDailyDraft,
   saveFeedbackRecord,
+  saveFeedbackPreferences,
   savePreferredGrade,
   toDailyInput,
 } from './utils/storage'
@@ -37,6 +44,7 @@ function App() {
   const [view, setView] = useState<View>('home')
   const [record, setRecord] = useState<StudentDailyRecord>(() => loadDailyDraft() ?? createEmptyRecord())
   const [feedback, setFeedback] = useState<ParentFeedbackResponse | null>(null)
+  const [preferences, setPreferences] = useState<FeedbackPreferences>(() => loadFeedbackPreferences())
   const [records, setRecords] = useState<SavedFeedbackRecord[]>(() => loadFeedbackRecords())
   const [isGenerating, setIsGenerating] = useState(false)
   const [isViewingSaved, setIsViewingSaved] = useState(false)
@@ -68,6 +76,10 @@ function App() {
     return () => window.clearTimeout(timeout)
   }, [toast])
 
+  useEffect(() => {
+    saveFeedbackPreferences(preferences)
+  }, [preferences])
+
   const currentSavedRecord = useMemo<SavedFeedbackRecord | null>(() => {
     if (!feedback?.finalText.trim()) {
       return null
@@ -94,6 +106,16 @@ function App() {
     return Array.from(unique.values()).slice(0, 4)
   }, [records])
 
+  const isCurrentSaved = useMemo(() => {
+    if (!currentSavedRecord) {
+      return false
+    }
+    return records.some(
+      (savedRecord) =>
+        savedRecord.id === currentSavedRecord.id && savedRecord.finalText === currentSavedRecord.finalText,
+    )
+  }, [currentSavedRecord, records])
+
   async function handleGenerate(nextRecord = record) {
     const validationError = validateDailyRecord(nextRecord)
     if (validationError) {
@@ -108,7 +130,7 @@ function App() {
     setError('')
     setIsGenerating(true)
 
-    const response = await generateParentFeedback(nextRecord)
+    const response = await generateParentFeedback(nextRecord, preferences)
     const generatedAt = new Date().toISOString()
     savePreferredGrade(nextRecord.grade)
     setRecord({ ...nextRecord, generatedAt, finalText: response.finalText })
@@ -216,6 +238,15 @@ function App() {
     setView('home')
   }
 
+  function handleResultBack() {
+    if (isViewingSaved && currentSavedRecord && !isCurrentSaved) {
+      const next = saveFeedbackRecord(currentSavedRecord)
+      setRecords(next)
+      setToast({ message: '修改已自动保存' })
+    }
+    setView(isViewingSaved ? 'home' : 'input')
+  }
+
   function handleRecordChange(value: SetStateAction<StudentDailyRecord>) {
     setError('')
     setRecord((current) => {
@@ -239,9 +270,11 @@ function App() {
         <InputPage
           error={error}
           isGenerating={isGenerating}
+          preferences={preferences}
           record={record}
           recentStudents={recentStudents}
           setRecord={handleRecordChange}
+          setPreferences={setPreferences}
           onBack={() => setView('home')}
           onGenerate={handleGenerate}
         />
@@ -252,8 +285,9 @@ function App() {
           canDelete={isViewingSaved && records.some((item) => item.id === record.id)}
           isHistory={isViewingSaved}
           isGenerating={isGenerating}
+          isSaved={isCurrentSaved}
           record={record}
-          onBack={() => setView(isViewingSaved ? 'home' : 'input')}
+          onBack={handleResultBack}
           onCopy={() => setToast({ message: '已复制，可以直接发送给家长' })}
           onCopyFailure={() =>
             setToast({ message: '复制未完成，请长按反馈内容手动复制', tone: 'warning' })

@@ -1,8 +1,11 @@
-import type { ParentFeedbackResponse, StudentDailyRecord } from '../types/feedback'
+import type { FeedbackPreferences, ParentFeedbackResponse, StudentDailyRecord } from '../types/feedback'
 
 const subjectOrder = ['数学', '语文', '英语'] as const
 
-export function generateFallbackFeedback(record: StudentDailyRecord): ParentFeedbackResponse {
+export function generateFallbackFeedback(
+  record: StudentDailyRecord,
+  preferences: FeedbackPreferences = { length: '标准', tone: '温和' },
+): ParentFeedbackResponse {
   const completed = subjectOrder.filter((subject) => record.homework[subject] === '已完成')
   const partial = subjectOrder.filter((subject) => record.homework[subject] === '部分完成')
   const unfinished = subjectOrder.filter((subject) => record.homework[subject] === '未完成')
@@ -37,7 +40,7 @@ export function generateFallbackFeedback(record: StudentDailyRecord): ParentFeed
       : `${record.name}今天能够参与晚托学习并完成当天安排的部分任务`
 
   const issue = issueParts.length > 0 ? issueParts.join('，') : '整体学习情况较稳定'
-  const suggestion = buildSuggestion(record)
+  const suggestion = buildSuggestion(record, preferences)
   const finalText = `${positive}。${issue}。${suggestion}`
 
   return {
@@ -45,21 +48,31 @@ export function generateFallbackFeedback(record: StudentDailyRecord): ParentFeed
     issue,
     suggestion,
     finalText: trimToReadableLength(finalText),
+    source: 'fallback',
   }
 }
 
-function buildSuggestion(record: StudentDailyRecord) {
+function buildSuggestion(record: StudentDailyRecord, preferences: FeedbackPreferences) {
+  const { length, tone } = preferences
+  const suggestionLead = tone === '客观' ? '今晚可安排' : '建议今晚'
+
   if (typeof record.errorCount === 'number' && record.errorCount > 0) {
+    if (length === '简短') {
+      return `${suggestionLead}约10分钟订正错题并检查关键步骤。`
+    }
     return record.mainProblem
-      ? `建议今晚针对${record.mainProblem}和相关错题安排约10分钟复习，并重新检查易错步骤。`
-      : '建议今晚针对相关错题安排约10分钟复习，并重新检查易错部分。'
+      ? `${suggestionLead}约10分钟复习${record.mainProblem}并订正相关错题，重新检查易错步骤。`
+      : `${suggestionLead}约10分钟订正相关错题，并重新检查易错部分。`
   }
 
   if (record.mainProblem) {
-    return `建议今晚用约10分钟复习${record.mainProblem}，把关键步骤再梳理一遍。`
+    if (length === '简短') {
+      return `${suggestionLead}简短复习${record.mainProblem}。`
+    }
+    return `${suggestionLead}约10分钟复习${record.mainProblem}，把关键步骤再梳理一遍。`
   }
 
-  return '建议今晚简短回顾今日作业内容，保持稳定的学习节奏。'
+  return `${suggestionLead}简短回顾今日作业内容，保持稳定的学习节奏。`
 }
 
 function normalizeNotes(notes: string) {

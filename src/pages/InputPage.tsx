@@ -1,4 +1,5 @@
-import type { Dispatch, SetStateAction } from 'react'
+import { useEffect, useState } from 'react'
+import type { Dispatch, FocusEvent, SetStateAction } from 'react'
 import { BookOpen, Sparkles, UserRound, WandSparkles } from 'lucide-react'
 import { Button } from '../components/Button'
 import { Header } from '../components/Header'
@@ -7,6 +8,7 @@ import { FieldShell, TextArea, TextField } from '../components/TextField'
 import { exampleDailyRecord } from '../data/demo'
 import type {
   ClassPerformance,
+  FeedbackPreferences,
   Grade,
   HomeworkStatus,
   StudentDailyRecord,
@@ -16,9 +18,11 @@ import type {
 type InputPageProps = {
   error: string
   isGenerating: boolean
+  preferences: FeedbackPreferences
   record: StudentDailyRecord
   recentStudents: Array<{ name: string; grade: Grade }>
   setRecord: Dispatch<SetStateAction<StudentDailyRecord>>
+  setPreferences: Dispatch<SetStateAction<FeedbackPreferences>>
   onBack: () => void
   onGenerate: (record: StudentDailyRecord) => void
 }
@@ -42,12 +46,29 @@ const commonNotes = ['提醒后有所改善', '能够主动订正', '完成效�
 export function InputPage({
   error,
   isGenerating,
+  preferences,
   record,
   recentStudents,
   setRecord,
+  setPreferences,
   onBack,
   onGenerate,
 }: InputPageProps) {
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false)
+
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) {
+      return
+    }
+
+    const updateKeyboardState = () => {
+      setIsKeyboardOpen(window.innerHeight - viewport.height > 140)
+    }
+    viewport.addEventListener('resize', updateKeyboardState)
+    return () => viewport.removeEventListener('resize', updateKeyboardState)
+  }, [])
+
   function update<K extends keyof StudentDailyRecord>(key: K, value: StudentDailyRecord[K]) {
     setRecord((current) => ({ ...current, [key]: value }))
   }
@@ -71,6 +92,17 @@ export function InputPage({
     update('notes', `${prefix}${prefix ? '；' : ''}${value}。`)
   }
 
+  function handleFieldFocus(event: FocusEvent<HTMLElement>) {
+    window.setTimeout(() => event.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'center' }), 180)
+  }
+
+  function handleGenerate() {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur()
+    }
+    onGenerate(record)
+  }
+
   return (
     <div className="min-h-dvh pb-36">
       <Header title="今日学生反馈" onBack={onBack} />
@@ -79,8 +111,10 @@ export function InputPage({
         <FieldShell label="学生姓名">
           <TextField
             autoComplete="off"
+            enterKeyHint="next"
             maxLength={20}
             onChange={(event) => update('name', event.target.value)}
+            onFocus={handleFieldFocus}
             placeholder="请输入学生姓名"
             value={record.name}
           />
@@ -113,6 +147,7 @@ export function InputPage({
           <select
             className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-950 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
             onChange={(event) => update('grade', event.target.value as Grade)}
+            onFocus={handleFieldFocus}
             value={record.grade}
           >
             {grades.map((grade) => (
@@ -147,6 +182,7 @@ export function InputPage({
                 const value = event.target.value
                 update('errorCount', value === '' ? '' : Math.max(0, Number(value)))
               }}
+              onFocus={handleFieldFocus}
               placeholder="3"
               type="number"
               value={record.errorCount}
@@ -156,6 +192,7 @@ export function InputPage({
             <TextField
               maxLength={60}
               onChange={(event) => update('mainProblem', event.target.value)}
+              onFocus={handleFieldFocus}
               placeholder="小数除法"
               value={record.mainProblem}
             />
@@ -179,10 +216,42 @@ export function InputPage({
           />
         </section>
 
+        <section className="grid gap-3">
+          <h2 className="text-sm font-semibold text-slate-800">反馈偏好</h2>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-2">
+              <span className="text-xs font-medium text-slate-500">内容长度</span>
+              <SegmentedChoice
+                options={[
+                  { value: '简短', label: '简短' },
+                  { value: '标准', label: '标准' },
+                ]}
+                value={preferences.length}
+                onChange={(length) => setPreferences((current) => ({ ...current, length }))}
+                tone="blue"
+              />
+            </div>
+            <div className="grid gap-2">
+              <span className="text-xs font-medium text-slate-500">表达语气</span>
+              <SegmentedChoice
+                options={[
+                  { value: '温和', label: '温和' },
+                  { value: '客观', label: '客观' },
+                ]}
+                value={preferences.tone}
+                onChange={(tone) => setPreferences((current) => ({ ...current, tone }))}
+                tone="blue"
+              />
+            </div>
+          </div>
+        </section>
+
         <FieldShell label="补充情况">
           <TextArea
+            enterKeyHint="done"
             maxLength={300}
             onChange={(event) => update('notes', event.target.value)}
+            onFocus={handleFieldFocus}
             placeholder="今天讲话两次，提醒后有所改善。"
             value={record.notes}
           />
@@ -197,7 +266,11 @@ export function InputPage({
         ) : null}
       </section>
 
-      <div className="safe-bottom fixed inset-x-0 bottom-0 mx-auto max-w-[430px] border-t border-slate-100 bg-white/95 px-5 pt-3 backdrop-blur">
+      <div
+        className={`safe-bottom fixed inset-x-0 bottom-0 mx-auto max-w-[430px] border-t border-slate-100 bg-white/95 px-5 pt-3 backdrop-blur ${
+          isKeyboardOpen ? 'pointer-events-none translate-y-full opacity-0' : 'translate-y-0 opacity-100'
+        } transition duration-200`}
+      >
         {isGenerating ? (
           <div className="mb-3 rounded-2xl bg-blue-50 px-4 py-3 text-center text-sm font-medium text-blue-700">
             正在整理今日学习情况……
@@ -212,7 +285,7 @@ export function InputPage({
             <BookOpen className="h-4 w-4" />
             使用示例
           </Button>
-          <Button disabled={isGenerating} onClick={() => onGenerate(record)}>
+          <Button disabled={isGenerating} onClick={handleGenerate}>
             <Sparkles className="h-4 w-4" />
             AI 生成家长反馈
           </Button>
