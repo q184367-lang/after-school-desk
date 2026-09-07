@@ -12,8 +12,7 @@ export type ClassPerformance = '优秀' | '良好' | '一般' | '需关注'
 
 export type Subject = '数学' | '语文' | '英语'
 
-export type StudentDailyRecord = {
-  id?: string
+export type StudentDailyInput = {
   name: string
   grade: Grade
   homework: Record<Subject, HomeworkStatus>
@@ -21,6 +20,10 @@ export type StudentDailyRecord = {
   mainProblem: string
   performance: ClassPerformance
   notes: string
+}
+
+export type StudentDailyRecord = StudentDailyInput & {
+  id?: string
   generatedAt?: string
   finalText?: string
 }
@@ -38,4 +41,5 @@ export type SavedFeedbackRecord = {
   grade: Grade
   generatedAt: string
   finalText: string
+  details?: StudentDailyInput
 }

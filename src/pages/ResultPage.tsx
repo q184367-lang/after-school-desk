@@ -1,10 +1,12 @@
-import { ArrowRight, Clipboard, Home, RefreshCcw, Save, UserRound } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowRight, Clipboard, FilePenLine, RefreshCcw, Save, Trash2, UserRound } from 'lucide-react'
 import { Button } from '../components/Button'
 import { Header } from '../components/Header'
 import type { ParentFeedbackResponse, StudentDailyRecord } from '../types/feedback'
 import { copyText } from '../utils/clipboard'
 
 type ResultPageProps = {
+  canDelete: boolean
   feedback: ParentFeedbackResponse
   isHistory: boolean
   isGenerating: boolean
@@ -12,12 +14,16 @@ type ResultPageProps = {
   onBack: () => void
   onCopy: () => void
   onCopyFailure: () => void
+  onDelete: () => void
+  onEditDetails: () => void
+  onFeedbackChange: (value: string) => void
   onNext: () => void
   onRegenerate: () => void
   onSave: () => void
 }
 
 export function ResultPage({
+  canDelete,
   feedback,
   isHistory,
   isGenerating,
@@ -25,10 +31,16 @@ export function ResultPage({
   onBack,
   onCopy,
   onCopyFailure,
+  onDelete,
+  onEditDetails,
+  onFeedbackChange,
   onNext,
   onRegenerate,
   onSave,
 }: ResultPageProps) {
+  const [deleteArmed, setDeleteArmed] = useState(false)
+  const hasText = feedback.finalText.trim().length > 0
+
   async function handleCopy() {
     const copied = await copyText(feedback.finalText)
     if (copied) {
@@ -55,21 +67,52 @@ export function ResultPage({
           </div>
         </div>
 
-        <article className="select-text rounded-3xl border border-slate-200 bg-white p-5 text-[16px] leading-8 text-slate-800 shadow-sm">
-          {feedback.finalText}
-        </article>
+        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <label className="text-sm font-semibold text-slate-800" htmlFor="feedback-content">
+              反馈内容
+            </label>
+            <span className="text-xs text-slate-400">可修改 · {feedback.finalText.length}/320</span>
+          </div>
+          <textarea
+            aria-label="反馈内容"
+            className="min-h-56 w-full resize-none bg-transparent text-base leading-8 text-slate-800 outline-none"
+            id="feedback-content"
+            maxLength={320}
+            onChange={(event) => onFeedbackChange(event.target.value)}
+            value={feedback.finalText}
+          />
+        </div>
 
         <div className="mt-6 grid gap-3">
-          <Button className="w-full rounded-[18px] text-base" disabled={isGenerating} onClick={handleCopy}>
+          <Button className="w-full rounded-[18px] text-base" disabled={isGenerating || !hasText} onClick={handleCopy}>
             <Clipboard className="h-5 w-5" />
             复制反馈
           </Button>
 
           {isHistory ? (
-            <Button className="w-full" onClick={onBack} variant="secondary">
-              <Home className="h-5 w-5" />
-              返回首页
-            </Button>
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <Button disabled={!hasText} onClick={onSave} variant="secondary">
+                  <Save className="h-5 w-5" />
+                  {canDelete ? '保存修改' : '保存到本机'}
+                </Button>
+                <Button onClick={onEditDetails} variant="secondary">
+                  <FilePenLine className="h-5 w-5" />
+                  修改学生情况
+                </Button>
+              </div>
+              {canDelete ? (
+                <Button
+                  className="w-full"
+                  onClick={() => (deleteArmed ? onDelete() : setDeleteArmed(true))}
+                  variant={deleteArmed ? 'danger' : 'ghost'}
+                >
+                  <Trash2 className="h-5 w-5" />
+                  {deleteArmed ? '确认删除这条记录' : '删除记录'}
+                </Button>
+              ) : null}
+            </>
           ) : (
             <>
               <div className="grid grid-cols-2 gap-3">
@@ -78,7 +121,7 @@ export function ResultPage({
                   {isGenerating ? '生成中…' : '重新生成'}
                 </Button>
 
-                <Button onClick={onSave} variant="secondary">
+                <Button disabled={!hasText} onClick={onSave} variant="secondary">
                   <Save className="h-5 w-5" />
                   保存记录
                 </Button>

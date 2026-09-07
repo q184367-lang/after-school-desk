@@ -16,9 +16,13 @@ type DeepSeekResponse = {
   }>
 }
 
-const MODEL_TIMEOUT_MS = 18000
+const MODEL_TIMEOUT_MS = 10000
 const MAX_TEXT_LENGTH = 160
+const MAX_REQUEST_BYTES = 5000
+const RATE_LIMIT_WINDOW_MS = 60_000
+const RATE_LIMIT_REQUESTS = 10
 const FORBIDDEN_WORDS = ['笨', '懒', '调皮', '不听话', '很差', '差生', '态度恶劣']
+const requestBuckets = new Map<string, { count: number; resetAt: number }>()
 
 export const onRequestOptions: PagesFunction<Env> = async () => {
   return new Response(null, {
@@ -28,6 +32,15 @@ export const onRequestOptions: PagesFunction<Env> = async () => {
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
+    const contentLength = Number(request.headers.get('Content-Length') || 0)
+    if (contentLength > MAX_REQUEST_BYTES) {
+      return jsonResponse({ error: 'Request too large' }, 413)
+    }
+
+    if (!allowRequest(request)) {
+      return jsonResponse({ error: 'Too many requests' }, 429)
+    }
+
     if (!env.DEEPSEEK_API_KEY) {
       return jsonResponse({ error: 'Missing DEEPSEEK_API_KEY' }, 503)
     }
@@ -109,10 +122,39 @@ function jsonResponse(data: unknown, status = 200) {
 
 async function safeJson(request: Request): Promise<{ record?: unknown } | null> {
   try {
-    return (await request.json()) as { record?: unknown }
+    const raw = await request.text()
+    if (raw.length > MAX_REQUEST_BYTES) {
+      return null
+    }
+    return JSON.parse(raw) as { record?: unknown }
   } catch {
     return null
   }
+}
+
+function allowRequest(request: Request) {
+  const now = Date.now()
+  const key = request.headers.get('CF-Connecting-IP') || 'unknown'
+  const bucket = requestBuckets.get(key)
+
+  if (!bucket || bucket.resetAt <= now) {
+    requestBuckets.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS })
+    return true
+  }
+
+  if (bucket.count >= RATE_LIMIT_REQUESTS) {
+    return false
+  }
+
+  bucket.count += 1
+  if (requestBuckets.size > 1000) {
+    for (const [bucketKey, value] of requestBuckets) {
+      if (value.resetAt <= now) {
+        requestBuckets.delete(bucketKey)
+      }
+    }
+  }
+  return true
 }
 
 function parseFeedbackJson(content: string | undefined): ParentFeedbackResponse | null {

@@ -1,8 +1,10 @@
-import type { SavedFeedbackRecord, StudentDailyRecord } from '../types/feedback'
+import type { Grade, SavedFeedbackRecord, StudentDailyInput, StudentDailyRecord } from '../types/feedback'
 
 const STORAGE_KEY = 'xiaofu-ai-feedback-records'
 const DRAFT_STORAGE_KEY = 'xiaofu-ai-daily-draft'
+const PREFERRED_GRADE_KEY = 'xiaofu-ai-preferred-grade'
 const MAX_RECORDS = 8
+const GRADES: Grade[] = ['一年级', '二年级', '三年级', '四年级', '五年级', '六年级']
 
 export function loadFeedbackRecords(): SavedFeedbackRecord[] {
   try {
@@ -29,6 +31,12 @@ export function saveFeedbackRecord(record: SavedFeedbackRecord) {
   return next
 }
 
+export function deleteFeedbackRecord(id: string) {
+  const next = loadFeedbackRecords().filter((item) => item.id !== id)
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+  return next
+}
+
 export function loadDailyDraft(): StudentDailyRecord | null {
   try {
     const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY)
@@ -44,16 +52,9 @@ export function loadDailyDraft(): StudentDailyRecord | null {
 }
 
 export function saveDailyDraft(record: StudentDailyRecord) {
-  const draft: StudentDailyRecord = {
-    name: record.name,
-    grade: record.grade,
-    homework: { ...record.homework },
-    errorCount: record.errorCount,
-    mainProblem: record.mainProblem,
-    performance: record.performance,
-    notes: record.notes,
-  }
+  const draft = toDailyInput(record)
   window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft))
+  savePreferredGrade(record.grade)
 }
 
 export function clearDailyDraft() {
@@ -71,32 +72,59 @@ export function hasDraftContent(record: StudentDailyRecord) {
   )
 }
 
+export function loadPreferredGrade(): Grade {
+  const value = window.localStorage.getItem(PREFERRED_GRADE_KEY)
+  return GRADES.includes(value as Grade) ? (value as Grade) : '五年级'
+}
+
+export function savePreferredGrade(grade: Grade) {
+  window.localStorage.setItem(PREFERRED_GRADE_KEY, grade)
+}
+
+export function toDailyInput(record: StudentDailyRecord): StudentDailyInput {
+  return {
+    name: record.name,
+    grade: record.grade,
+    homework: { ...record.homework },
+    errorCount: record.errorCount,
+    mainProblem: record.mainProblem,
+    performance: record.performance,
+    notes: record.notes,
+  }
+}
+
 function isSavedFeedbackRecord(value: unknown): value is SavedFeedbackRecord {
   if (!value || typeof value !== 'object') {
     return false
   }
 
   const candidate = value as SavedFeedbackRecord
-  return (
+  const baseIsValid =
     typeof candidate.id === 'string' &&
     typeof candidate.name === 'string' &&
     typeof candidate.grade === 'string' &&
     typeof candidate.generatedAt === 'string' &&
     typeof candidate.finalText === 'string'
-  )
+
+  return baseIsValid && (!candidate.details || isStudentDailyInput(candidate.details))
 }
 
 function isStudentDailyRecord(value: unknown): value is StudentDailyRecord {
+  return isStudentDailyInput(value)
+}
+
+function isStudentDailyInput(value: unknown): value is StudentDailyInput {
   if (!value || typeof value !== 'object') {
     return false
   }
 
-  const candidate = value as StudentDailyRecord
+  const candidate = value as StudentDailyInput
   return (
     typeof candidate.name === 'string' &&
-    typeof candidate.grade === 'string' &&
+    GRADES.includes(candidate.grade) &&
     Boolean(candidate.homework) &&
     typeof candidate.homework === 'object' &&
+    (candidate.errorCount === '' || typeof candidate.errorCount === 'number') &&
     typeof candidate.mainProblem === 'string' &&
     typeof candidate.performance === 'string' &&
     typeof candidate.notes === 'string'

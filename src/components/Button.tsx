@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, PropsWithChildren } from 'react'
 
-type ButtonVariant = 'primary' | 'secondary' | 'ghost'
+type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 
 type ButtonProps = PropsWithChildren<
   ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -15,6 +15,8 @@ export function Button({ children, className = '', variant = 'primary', ...props
     secondary:
       'border border-slate-200 bg-white text-slate-700 shadow-sm active:bg-slate-50 disabled:text-slate-400',
     ghost: 'bg-transparent text-slate-600 active:bg-slate-100 disabled:text-slate-400',
+    danger:
+      'border border-red-200 bg-red-50 text-red-700 shadow-sm active:bg-red-100 disabled:text-red-300',
   }
 
   return (

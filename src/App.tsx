@@ -10,18 +10,22 @@ import { generateParentFeedback } from './services/ai'
 import type { ParentFeedbackResponse, SavedFeedbackRecord, StudentDailyRecord } from './types/feedback'
 import {
   clearDailyDraft,
+  deleteFeedbackRecord,
   hasDraftContent,
   loadDailyDraft,
   loadFeedbackRecords,
+  loadPreferredGrade,
   saveDailyDraft,
   saveFeedbackRecord,
+  savePreferredGrade,
+  toDailyInput,
 } from './utils/storage'
 import { validateDailyRecord } from './utils/validation'
 
 type View = 'home' | 'input' | 'result'
 type ToastState = { message: string; tone?: 'success' | 'warning' }
 
-function createEmptyRecord(grade: StudentDailyRecord['grade'] = '五年级'): StudentDailyRecord {
+function createEmptyRecord(grade: StudentDailyRecord['grade'] = loadPreferredGrade()): StudentDailyRecord {
   return {
     ...emptyDailyRecord,
     grade,
@@ -65,7 +69,7 @@ function App() {
   }, [toast])
 
   const currentSavedRecord = useMemo<SavedFeedbackRecord | null>(() => {
-    if (!feedback) {
+    if (!feedback?.finalText.trim()) {
       return null
     }
 
@@ -75,8 +79,20 @@ function App() {
       grade: record.grade,
       generatedAt: record.generatedAt || new Date().toISOString(),
       finalText: feedback.finalText,
+      details: toDailyInput(record),
     }
   }, [feedback, record])
+
+  const recentStudents = useMemo(() => {
+    const unique = new Map<string, { name: string; grade: StudentDailyRecord['grade'] }>()
+    records.forEach((savedRecord) => {
+      const key = savedRecord.name.trim()
+      if (key && !unique.has(key)) {
+        unique.set(key, { name: key, grade: savedRecord.grade })
+      }
+    })
+    return Array.from(unique.values()).slice(0, 4)
+  }, [records])
 
   async function handleGenerate(nextRecord = record) {
     const validationError = validateDailyRecord(nextRecord)
@@ -94,6 +110,7 @@ function App() {
 
     const response = await generateParentFeedback(nextRecord)
     const generatedAt = new Date().toISOString()
+    savePreferredGrade(nextRecord.grade)
     setRecord({ ...nextRecord, generatedAt, finalText: response.finalText })
     setFeedback(response)
     setIsViewingSaved(false)
@@ -103,6 +120,7 @@ function App() {
 
   function handleSaveRecord() {
     if (!currentSavedRecord) {
+      setToast({ message: '请先保留一段反馈内容', tone: 'warning' })
       return
     }
 
@@ -130,7 +148,7 @@ function App() {
 
   function handleOpenRecord(savedRecord: SavedFeedbackRecord) {
     setRecord({
-      ...createEmptyRecord(savedRecord.grade),
+      ...(savedRecord.details ?? createEmptyRecord(savedRecord.grade)),
       id: savedRecord.id,
       name: savedRecord.name,
       generatedAt: savedRecord.generatedAt,
@@ -139,6 +157,32 @@ function App() {
     setFeedback({ positive: '', issue: '', suggestion: '', finalText: savedRecord.finalText })
     setIsViewingSaved(true)
     setView('result')
+  }
+
+  function handleFeedbackChange(finalText: string) {
+    setFeedback((current) => (current ? { ...current, finalText } : current))
+  }
+
+  function handleEditDetails() {
+    setRecord(toDailyInput(record))
+    setFeedback(null)
+    setIsViewingSaved(false)
+    setError('')
+    setView('input')
+  }
+
+  function handleDeleteRecord() {
+    if (!record.id) {
+      return
+    }
+
+    const next = deleteFeedbackRecord(record.id)
+    setRecords(next)
+    setFeedback(null)
+    setIsViewingSaved(false)
+    setRecord(createEmptyRecord())
+    setToast({ message: '记录已删除' })
+    setView('home')
   }
 
   function handleContinueNext() {
@@ -161,8 +205,7 @@ function App() {
     setError('')
     setRecord((current) => {
       const next = typeof value === 'function' ? value(current) : value
-      const { id: _id, generatedAt: _generatedAt, finalText: _finalText, ...editable } = next
-      return editable
+      return toDailyInput(next)
     })
   }
 
@@ -182,6 +225,7 @@ function App() {
           error={error}
           isGenerating={isGenerating}
           record={record}
+          recentStudents={recentStudents}
           setRecord={handleRecordChange}
           onBack={() => setView('home')}
           onGenerate={handleGenerate}
@@ -190,6 +234,7 @@ function App() {
       {view === 'result' && feedback ? (
         <ResultPage
           feedback={feedback}
+          canDelete={isViewingSaved && records.some((item) => item.id === record.id)}
           isHistory={isViewingSaved}
           isGenerating={isGenerating}
           record={record}
@@ -198,6 +243,9 @@ function App() {
           onCopyFailure={() =>
             setToast({ message: '复制未完成，请长按反馈内容手动复制', tone: 'warning' })
           }
+          onDelete={handleDeleteRecord}
+          onEditDetails={handleEditDetails}
+          onFeedbackChange={handleFeedbackChange}
           onNext={handleContinueNext}
           onRegenerate={() => handleGenerate(record)}
           onSave={handleSaveRecord}

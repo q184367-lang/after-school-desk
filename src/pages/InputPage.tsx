@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react'
-import { BookOpen, Sparkles, WandSparkles } from 'lucide-react'
+import { BookOpen, Sparkles, UserRound, WandSparkles } from 'lucide-react'
 import { Button } from '../components/Button'
 import { Header } from '../components/Header'
 import { SegmentedChoice } from '../components/SegmentedChoice'
@@ -17,6 +17,7 @@ type InputPageProps = {
   error: string
   isGenerating: boolean
   record: StudentDailyRecord
+  recentStudents: Array<{ name: string; grade: Grade }>
   setRecord: Dispatch<SetStateAction<StudentDailyRecord>>
   onBack: () => void
   onGenerate: (record: StudentDailyRecord) => void
@@ -42,6 +43,7 @@ export function InputPage({
   error,
   isGenerating,
   record,
+  recentStudents,
   setRecord,
   onBack,
   onGenerate,
@@ -77,11 +79,35 @@ export function InputPage({
         <FieldShell label="学生姓名">
           <TextField
             autoComplete="off"
+            maxLength={20}
             onChange={(event) => update('name', event.target.value)}
             placeholder="请输入学生姓名"
             value={record.name}
           />
         </FieldShell>
+
+        {recentStudents.length > 0 ? (
+          <div className="-mt-2">
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
+              <UserRound className="h-3.5 w-3.5" />
+              最近学生
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {recentStudents.map((student) => (
+                <button
+                  className="min-h-9 rounded-full border border-slate-200 bg-white px-3 text-sm text-slate-700 transition active:bg-slate-50"
+                  key={`${student.name}-${student.grade}`}
+                  onClick={() =>
+                    setRecord((current) => ({ ...current, name: student.name, grade: student.grade }))
+                  }
+                  type="button"
+                >
+                  {student.name} · {student.grade}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         <FieldShell label="年级">
           <select
@@ -115,6 +141,7 @@ export function InputPage({
           <FieldShell label="错题数量">
             <TextField
               inputMode="numeric"
+              max={999}
               min={0}
               onChange={(event) => {
                 const value = event.target.value
@@ -127,6 +154,7 @@ export function InputPage({
           </FieldShell>
           <FieldShell label="主要问题">
             <TextField
+              maxLength={60}
               onChange={(event) => update('mainProblem', event.target.value)}
               placeholder="小数除法"
               value={record.mainProblem}
@@ -153,6 +181,7 @@ export function InputPage({
 
         <FieldShell label="补充情况">
           <TextArea
+            maxLength={300}
             onChange={(event) => update('notes', event.target.value)}
             placeholder="今天讲话两次，提醒后有所改善。"
             value={record.notes}

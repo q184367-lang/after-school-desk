@@ -40,6 +40,9 @@ await page.getByRole('button', { name: '使用示例' }).click()
 await page.screenshot({ path: `${outputDir}/input-390.png`, fullPage: true })
 await page.getByRole('button', { name: 'AI 生成家长反馈' }).click()
 await page.getByRole('button', { name: '复制反馈' }).waitFor({ timeout: 15000 })
+const generatedFeedback = await page.getByLabel('反馈内容').inputValue()
+const editedFeedback = `${generatedFeedback} 已由老师确认。`
+await page.getByLabel('反馈内容').fill(editedFeedback)
 await page.screenshot({ path: `${outputDir}/result-390.png`, fullPage: true })
 
 await page.getByRole('button', { name: '复制反馈' }).click()
@@ -48,9 +51,30 @@ await page.getByRole('button', { name: '保存并继续下一位' }).click()
 
 const nextStudentName = await page.getByPlaceholder('请输入学生姓名').inputValue()
 const retainedGrade = await page.locator('select').inputValue()
+await page.getByRole('button', { name: '张三 · 五年级' }).waitFor()
 await page.getByRole('button', { name: '返回' }).click()
 await page.getByRole('button', { name: /张三.*五年级/ }).first().click()
 await page.getByText('张三 · 五年级').waitFor()
+if ((await page.getByLabel('反馈内容').inputValue()) !== editedFeedback) {
+  throw new Error('Edited feedback was not preserved in history.')
+}
+
+await page.getByLabel('反馈内容').fill('张三今日反馈已由老师再次确认。')
+await page.getByRole('button', { name: '保存修改' }).click()
+await page.getByText('已保存到最近记录').waitFor()
+await page.getByRole('button', { name: '修改学生情况' }).click()
+if ((await page.getByPlaceholder('请输入学生姓名').inputValue()) !== '张三') {
+  throw new Error('Saved student details were not restored for editing.')
+}
+await page.getByRole('button', { name: '返回' }).click()
+await page.getByRole('button', { name: /张三.*五年级/ }).first().click()
+await page.getByRole('button', { name: '删除记录' }).click()
+await page.getByRole('button', { name: '确认删除这条记录' }).click()
+await page.getByText('记录已删除').waitFor()
+const savedRecords = await page.evaluate(() => JSON.parse(localStorage.getItem('xiaofu-ai-feedback-records') || '[]'))
+if (savedRecords.length !== 0) {
+  throw new Error('History deletion did not update local storage.')
+}
 
 for (const width of [375, 430]) {
   await page.setViewportSize({ width, height: 844 })
@@ -70,5 +94,5 @@ if (networkErrors.length > 0) {
   throw new Error(`Unexpected network errors: ${networkErrors.join('\n')}`)
 }
 
-console.log('Mobile QA passed: validation, example, fallback generation, copy, save, next student, history, 375-430px overflow.')
+console.log('Mobile QA passed: validation, editable feedback, copy, save, recent student, history edit/delete, detail restore, and 375-430px overflow.')
 await browser.close()
