@@ -12,6 +12,7 @@ import type {
   ParentFeedbackResponse,
   SavedFeedbackRecord,
   StudentDailyRecord,
+  StudentProfile,
 } from './types/feedback'
 import {
   clearDailyDraft,
@@ -21,12 +22,15 @@ import {
   loadFeedbackPreferences,
   loadFeedbackRecords,
   loadPreferredGrade,
+  loadStudentProfiles,
+  rememberStudent,
   saveDailyDraft,
   saveFeedbackRecord,
   saveFeedbackPreferences,
   savePreferredGrade,
   toDailyInput,
 } from './utils/storage'
+import type { ShareResult } from './utils/share'
 import { validateDailyRecord } from './utils/validation'
 
 type View = 'home' | 'input' | 'result'
@@ -46,6 +50,7 @@ function App() {
   const [feedback, setFeedback] = useState<ParentFeedbackResponse | null>(null)
   const [preferences, setPreferences] = useState<FeedbackPreferences>(() => loadFeedbackPreferences())
   const [records, setRecords] = useState<SavedFeedbackRecord[]>(() => loadFeedbackRecords())
+  const [students, setStudents] = useState<StudentProfile[]>(() => loadStudentProfiles())
   const [isGenerating, setIsGenerating] = useState(false)
   const [isViewingSaved, setIsViewingSaved] = useState(false)
   const [error, setError] = useState('')
@@ -95,16 +100,15 @@ function App() {
     }
   }, [feedback, record])
 
-  const recentStudents = useMemo(() => {
-    const unique = new Map<string, { name: string; grade: StudentDailyRecord['grade'] }>()
-    records.forEach((savedRecord) => {
-      const key = savedRecord.name.trim()
-      if (key && !unique.has(key)) {
-        unique.set(key, { name: key, grade: savedRecord.grade })
-      }
-    })
-    return Array.from(unique.values()).slice(0, 4)
-  }, [records])
+  const completedToday = useMemo(
+    () =>
+      new Set(
+        records
+          .filter((savedRecord) => isToday(savedRecord.generatedAt))
+          .map((savedRecord) => savedRecord.name.trim()),
+      ),
+    [records],
+  )
 
   const isCurrentSaved = useMemo(() => {
     if (!currentSavedRecord) {
@@ -148,6 +152,7 @@ function App() {
 
     const next = saveFeedbackRecord(currentSavedRecord)
     setRecords(next)
+    setStudents(rememberStudent(currentSavedRecord.name, currentSavedRecord.grade))
     clearDailyDraft()
     setToast({ message: '已保存到最近记录' })
   }
@@ -155,6 +160,15 @@ function App() {
   function handleStartNew() {
     clearDailyDraft()
     setRecord(createEmptyRecord())
+    setFeedback(null)
+    setIsViewingSaved(false)
+    setError('')
+    setView('input')
+  }
+
+  function handleSelectStudent(student: StudentProfile) {
+    clearDailyDraft()
+    setRecord({ ...createEmptyRecord(student.grade), name: student.name })
     setFeedback(null)
     setIsViewingSaved(false)
     setError('')
@@ -208,25 +222,39 @@ function App() {
   }
 
   function handleContinueNext() {
+    let nextStudents = students
     if (currentSavedRecord && !isViewingSaved) {
       const next = saveFeedbackRecord(currentSavedRecord)
       setRecords(next)
-      setToast({ message: '本条已保存，可以继续录入下一位' })
+      nextStudents = rememberStudent(currentSavedRecord.name, currentSavedRecord.grade)
+      setStudents(nextStudents)
     }
 
-    const nextGrade = record.grade
+    const completedAfterSave = new Set(completedToday)
+    completedAfterSave.add(record.name.trim())
+    const pendingStudent = nextStudents.find(
+      (student) => student.name !== record.name.trim() && !completedAfterSave.has(student.name),
+    )
     clearDailyDraft()
-    setRecord(createEmptyRecord(nextGrade))
+    setRecord(
+      pendingStudent
+        ? { ...createEmptyRecord(pendingStudent.grade), name: pendingStudent.name }
+        : createEmptyRecord(record.grade),
+    )
     setFeedback(null)
     setIsViewingSaved(false)
     setError('')
     setView('input')
+    setToast({
+      message: pendingStudent ? `本条已保存，下一位：${pendingStudent.name}` : '本条已保存，可以继续录入下一位',
+    })
   }
 
   function handleReturnHome() {
     if (currentSavedRecord) {
       const next = saveFeedbackRecord(currentSavedRecord)
       setRecords(next)
+      setStudents(rememberStudent(currentSavedRecord.name, currentSavedRecord.grade))
       clearDailyDraft()
       setToast({ message: '已保存并返回首页' })
     }
@@ -242,6 +270,7 @@ function App() {
     if (isViewingSaved && currentSavedRecord && !isCurrentSaved) {
       const next = saveFeedbackRecord(currentSavedRecord)
       setRecords(next)
+      setStudents(rememberStudent(currentSavedRecord.name, currentSavedRecord.grade))
       setToast({ message: '修改已自动保存' })
     }
     setView(isViewingSaved ? 'home' : 'input')
@@ -255,15 +284,27 @@ function App() {
     })
   }
 
+  function handleShareResult(result: ShareResult) {
+    if (result === 'shared') {
+      setToast({ message: '已打开分享，可以发送给家长' })
+    } else if (result === 'copied') {
+      setToast({ message: '反馈已复制，可以粘贴发送给家长' })
+    } else if (result === 'failed') {
+      setToast({ message: '分享未完成，请长按反馈内容手动复制', tone: 'warning' })
+    }
+  }
+
   return (
     <AppShell>
       {view === 'home' ? (
         <HomePage
           hasDraft={hasDraftContent(record) && !record.generatedAt}
           records={records}
+          students={students}
           onCreate={handleStartNew}
           onOpenRecord={handleOpenRecord}
           onResumeDraft={handleResumeDraft}
+          onSelectStudent={handleSelectStudent}
         />
       ) : null}
       {view === 'input' ? (
@@ -272,7 +313,7 @@ function App() {
           isGenerating={isGenerating}
           preferences={preferences}
           record={record}
-          recentStudents={recentStudents}
+          commonStudents={students}
           setRecord={handleRecordChange}
           setPreferences={setPreferences}
           onBack={() => setView('home')}
@@ -299,6 +340,7 @@ function App() {
           onNext={handleContinueNext}
           onRegenerate={() => handleGenerate(record)}
           onSave={handleSaveRecord}
+          onShareResult={handleShareResult}
         />
       ) : null}
       {toast ? <Toast message={toast.message} tone={toast.tone} onClose={() => setToast(null)} /> : null}
@@ -307,3 +349,14 @@ function App() {
 }
 
 export default App
+
+function isToday(value: string) {
+  const date = new Date(value)
+  const now = new Date()
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  )
+}

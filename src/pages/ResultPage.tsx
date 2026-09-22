@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, Clipboard, FilePenLine, House, RefreshCcw, Save, Trash2, UserRound } from 'lucide-react'
+import { ArrowRight, Check, Clipboard, FilePenLine, House, RefreshCcw, Save, Share2, Trash2, UserRound } from 'lucide-react'
 import { Button } from '../components/Button'
 import { Header } from '../components/Header'
 import type { ParentFeedbackResponse, StudentDailyRecord } from '../types/feedback'
 import { copyText } from '../utils/clipboard'
+import { shareFeedback, type ShareResult } from '../utils/share'
 
 type ResultPageProps = {
   canDelete: boolean
@@ -22,6 +23,7 @@ type ResultPageProps = {
   onNext: () => void
   onRegenerate: () => void
   onSave: () => void
+  onShareResult: (result: ShareResult) => void
 }
 
 export function ResultPage({
@@ -41,6 +43,7 @@ export function ResultPage({
   onNext,
   onRegenerate,
   onSave,
+  onShareResult,
 }: ResultPageProps) {
   const [deleteArmed, setDeleteArmed] = useState(false)
   const feedbackRef = useRef<HTMLTextAreaElement>(null)
@@ -62,6 +65,10 @@ export function ResultPage({
     } else {
       onCopyFailure()
     }
+  }
+
+  async function handleShare() {
+    onShareResult(await shareFeedback(record.name, feedback.finalText))
   }
 
   return (
@@ -103,11 +110,19 @@ export function ResultPage({
         </div>
 
         <div className="mt-6 grid gap-3">
+          <Button
+            className="w-full rounded-[18px] text-base"
+            disabled={isGenerating || !hasText}
+            onClick={handleShare}
+          >
+            <Share2 className="h-5 w-5" />
+            分享给家长
+          </Button>
           <div className="grid grid-cols-2 gap-3">
             <Button
-              className="rounded-[18px] text-base"
               disabled={isGenerating || !hasText}
               onClick={handleCopy}
+              variant="secondary"
             >
               <Clipboard className="h-5 w-5" />
               复制反馈

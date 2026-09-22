@@ -15,6 +15,25 @@ const context = await browser.newContext({
   hasTouch: true,
 })
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseUrl })
+await context.addInitScript(() => {
+  localStorage.setItem(
+    'xiaofu-ai-student-profiles',
+    JSON.stringify([
+      {
+        id: 'student-lisi',
+        name: '李四',
+        grade: '四年级',
+        updatedAt: new Date().toISOString(),
+      },
+    ]),
+  )
+  Object.defineProperty(navigator, 'share', {
+    configurable: true,
+    value: async ({ text }) => {
+      window.__lastSharedFeedback = text
+    },
+  })
+})
 const page = await context.newPage()
 const consoleErrors = []
 const networkErrors = []
@@ -49,6 +68,12 @@ await page.getByLabel('反馈内容').fill(editedFeedback)
 await page.screenshot({ path: `${outputDir}/result-390.png`, fullPage: true })
 await page.getByRole('button', { name: '保存并返回首页' }).waitFor()
 
+await page.getByRole('button', { name: '分享给家长' }).click()
+await page.getByText('已打开分享，可以发送给家长').waitFor()
+const sharedFeedback = await page.evaluate(() => window.__lastSharedFeedback)
+if (sharedFeedback !== editedFeedback) {
+  throw new Error('System share did not receive the edited feedback.')
+}
 await page.getByRole('button', { name: '复制反馈' }).click()
 await page.getByText('已复制，可以直接发送给家长').waitFor()
 await page.getByRole('button', { name: '保存并继续下一位' }).click()
@@ -57,7 +82,7 @@ const nextStudentName = await page.getByPlaceholder('请输入学生姓名').inp
 const retainedGrade = await page.locator('select').inputValue()
 await page.getByRole('button', { name: '张三 · 五年级' }).waitFor()
 await page.getByRole('button', { name: '返回' }).click()
-await page.getByRole('button', { name: /张三.*五年级/ }).first().click()
+await page.getByRole('button', { name: /张三.*五年级.*已生成/ }).click()
 await page.getByText('张三 · 五年级').waitFor()
 if ((await page.getByLabel('反馈内容').inputValue()) !== editedFeedback) {
   throw new Error('Edited feedback was not preserved in history.')
@@ -72,13 +97,24 @@ if ((await page.getByPlaceholder('请输入学生姓名').inputValue()) !== '张
   throw new Error('Saved student details were not restored for editing.')
 }
 await page.getByRole('button', { name: '返回' }).click()
-await page.getByRole('button', { name: /张三.*五年级/ }).first().click()
+await page.getByRole('button', { name: /张三.*五年级.*已生成/ }).click()
 await page.getByRole('button', { name: '删除记录' }).click()
 await page.getByRole('button', { name: '确认删除这条记录' }).click()
 await page.getByText('记录已删除').waitFor()
 const savedRecords = await page.evaluate(() => JSON.parse(localStorage.getItem('xiaofu-ai-feedback-records') || '[]'))
 if (savedRecords.length !== 0) {
   throw new Error('History deletion did not update local storage.')
+}
+const savedStudents = await page.evaluate(() =>
+  JSON.parse(localStorage.getItem('xiaofu-ai-student-profiles') || '[]'),
+)
+if (savedStudents.length !== 2 || savedStudents[0].name !== '张三' || savedStudents[1].name !== '李四') {
+  throw new Error(`Student profile was not preserved: ${JSON.stringify(savedStudents)}`)
+}
+await page.screenshot({ path: `${outputDir}/home-with-student-390.png`, fullPage: true })
+await page.getByRole('button', { name: '张三 · 五年级', exact: true }).click()
+if ((await page.getByPlaceholder('请输入学生姓名').inputValue()) !== '张三') {
+  throw new Error('Common student shortcut did not prefill the student.')
 }
 
 for (const width of [375, 430]) {
@@ -89,7 +125,7 @@ for (const width of [375, 430]) {
   }
 }
 
-if (nextStudentName !== '' || retainedGrade !== '五年级') {
+if (nextStudentName !== '李四' || retainedGrade !== '四年级') {
   throw new Error(`Next-student reset failed: name=${nextStudentName}, grade=${retainedGrade}`)
 }
 const savedPreferences = await page.evaluate(() =>
@@ -105,5 +141,5 @@ if (networkErrors.length > 0) {
   throw new Error(`Unexpected network errors: ${networkErrors.join('\n')}`)
 }
 
-console.log('Mobile QA passed: validation, preferences, fallback, editable feedback, copy, save state, recent student, history edit/delete, detail restore, and 375-430px overflow.')
+console.log('Mobile QA passed: validation, preferences, fallback, share/copy, save state, common students, progress data, history edit/delete, detail restore, and 375-430px overflow.')
 await browser.close()

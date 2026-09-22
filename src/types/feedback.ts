@@ -53,3 +53,10 @@ export type SavedFeedbackRecord = {
   finalText: string
   details?: StudentDailyInput
 }
+
+export type StudentProfile = {
+  id: string
+  name: string
+  grade: Grade
+  updatedAt: string
+}

@@ -1,20 +1,34 @@
 import type { ReactNode } from 'react'
-import { BookCheck, ChevronRight, FilePenLine, FileText, Plus, UsersRound } from 'lucide-react'
+import { BookCheck, Check, ChevronRight, FilePenLine, Plus, UserRound, UsersRound } from 'lucide-react'
 import { Button } from '../components/Button'
 import { demoRecords } from '../data/demo'
-import type { SavedFeedbackRecord } from '../types/feedback'
+import type { SavedFeedbackRecord, StudentProfile } from '../types/feedback'
 
 type HomePageProps = {
   hasDraft: boolean
   records: SavedFeedbackRecord[]
+  students: StudentProfile[]
   onCreate: () => void
   onOpenRecord: (record: SavedFeedbackRecord) => void
   onResumeDraft: () => void
+  onSelectStudent: (student: StudentProfile) => void
 }
 
-export function HomePage({ hasDraft, records, onCreate, onOpenRecord, onResumeDraft }: HomePageProps) {
-  const visibleRecords = records.length > 0 ? records : demoRecords
-  const todayCount = records.filter((record) => isToday(record.generatedAt)).length
+export function HomePage({
+  hasDraft,
+  records,
+  students,
+  onCreate,
+  onOpenRecord,
+  onResumeDraft,
+  onSelectStudent,
+}: HomePageProps) {
+  const visibleRecords = (records.length > 0 ? records : students.length === 0 ? demoRecords : []).slice(0, 5)
+  const completedToday = new Set(
+    records.filter((record) => isToday(record.generatedAt)).map((record) => record.name.trim()),
+  )
+  const todayCount = completedToday.size
+  const progressTotal = Math.max(students.length, todayCount)
 
   return (
     <div className="min-h-dvh pb-10">
@@ -35,15 +49,15 @@ export function HomePage({ hasDraft, records, onCreate, onOpenRecord, onResumeDr
         <div className="grid grid-cols-2 gap-4">
           <StatCard
             icon={<UsersRound className="h-6 w-6" />}
-            label="今日已生成"
+            label={progressTotal > 0 ? '今日进度' : '今日已生成'}
             tone="green"
-            value={String(todayCount)}
+            value={progressTotal > 0 ? `${todayCount}/${progressTotal}` : '0'}
           />
           <StatCard
-            icon={<FileText className="h-6 w-6" />}
-            label="本机记录"
+            icon={<UserRound className="h-6 w-6" />}
+            label="常用学生"
             tone="amber"
-            value={String(records.length)}
+            value={String(students.length)}
           />
         </div>
 
@@ -68,10 +82,42 @@ export function HomePage({ hasDraft, records, onCreate, onOpenRecord, onResumeDr
         ) : null}
       </section>
 
+      {students.length > 0 ? (
+        <section className="mb-7 px-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-base font-semibold text-slate-950">常用学生</h2>
+            <span className="text-xs text-slate-400">点击直接填写</span>
+          </div>
+          <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {students.map((student) => {
+              const isCompleted = completedToday.has(student.name)
+              return (
+                <button
+                  aria-label={`${student.name} · ${student.grade}${isCompleted ? ' · 今日已完成' : ''}`}
+                  className={`flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3 text-sm font-medium transition active:bg-slate-50 ${
+                    isCompleted
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      : 'border-slate-200 bg-white text-slate-700'
+                  }`}
+                  key={student.id}
+                  onClick={() => onSelectStudent(student)}
+                  type="button"
+                >
+                  {isCompleted ? <Check className="h-4 w-4" /> : <UserRound className="h-4 w-4" />}
+                  {student.name} · {student.grade}
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      ) : null}
+
       <section className="px-5">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-slate-950">最近记录</h2>
-          <span className="text-sm text-slate-400">{records.length > 0 ? '保存在本机' : '演示数据'}</span>
+          <span className="text-sm text-slate-400">
+            {records.length > 0 ? '保存在本机' : students.length === 0 ? '演示数据' : '本机暂无记录'}
+          </span>
         </div>
 
         <div className="grid gap-3">
@@ -82,6 +128,12 @@ export function HomePage({ hasDraft, records, onCreate, onOpenRecord, onResumeDr
               onClick={() => onOpenRecord(record)}
             />
           ))}
+          {visibleRecords.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-5 py-7 text-center">
+              <p className="text-sm font-medium text-slate-600">还没有保存的反馈</p>
+              <p className="mt-1 text-xs text-slate-400">从常用学生开始填写，记录会显示在这里</p>
+            </div>
+          ) : null}
         </div>
       </section>
     </div>

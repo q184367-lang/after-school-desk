@@ -4,13 +4,16 @@ import type {
   SavedFeedbackRecord,
   StudentDailyInput,
   StudentDailyRecord,
+  StudentProfile,
 } from '../types/feedback'
 
 const STORAGE_KEY = 'xiaofu-ai-feedback-records'
 const DRAFT_STORAGE_KEY = 'xiaofu-ai-daily-draft'
 const PREFERRED_GRADE_KEY = 'xiaofu-ai-preferred-grade'
 const FEEDBACK_PREFERENCES_KEY = 'xiaofu-ai-feedback-preferences'
-const MAX_RECORDS = 8
+const STUDENT_PROFILES_KEY = 'xiaofu-ai-student-profiles'
+const MAX_RECORDS = 40
+const MAX_STUDENTS = 40
 const GRADES: Grade[] = ['一年级', '二年级', '三年级', '四年级', '五年级', '六年级']
 
 export function loadFeedbackRecords(): SavedFeedbackRecord[] {
@@ -41,6 +44,45 @@ export function saveFeedbackRecord(record: SavedFeedbackRecord) {
 export function deleteFeedbackRecord(id: string) {
   const next = loadFeedbackRecords().filter((item) => item.id !== id)
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+  return next
+}
+
+export function loadStudentProfiles(): StudentProfile[] {
+  try {
+    const raw = window.localStorage.getItem(STUDENT_PROFILES_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        return parsed.filter(isStudentProfile).slice(0, MAX_STUDENTS)
+      }
+    }
+
+    const migrated = profilesFromRecords(loadFeedbackRecords())
+    if (migrated.length > 0) {
+      window.localStorage.setItem(STUDENT_PROFILES_KEY, JSON.stringify(migrated))
+    }
+    return migrated
+  } catch {
+    return []
+  }
+}
+
+export function rememberStudent(name: string, grade: Grade) {
+  const trimmedName = name.trim()
+  if (!trimmedName) {
+    return loadStudentProfiles()
+  }
+
+  const profiles = loadStudentProfiles()
+  const existing = profiles.find((profile) => profile.name === trimmedName)
+  const profile: StudentProfile = {
+    id: existing?.id ?? `student-${Date.now()}-${trimmedName}`,
+    name: trimmedName,
+    grade,
+    updatedAt: new Date().toISOString(),
+  }
+  const next = [profile, ...profiles.filter((item) => item.id !== profile.id)].slice(0, MAX_STUDENTS)
+  window.localStorage.setItem(STUDENT_PROFILES_KEY, JSON.stringify(next))
   return next
 }
 
@@ -135,6 +177,37 @@ function isSavedFeedbackRecord(value: unknown): value is SavedFeedbackRecord {
     typeof candidate.finalText === 'string'
 
   return baseIsValid && (!candidate.details || isStudentDailyInput(candidate.details))
+}
+
+function isStudentProfile(value: unknown): value is StudentProfile {
+  if (!value || typeof value !== 'object') {
+    return false
+  }
+
+  const candidate = value as StudentProfile
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.name === 'string' &&
+    candidate.name.trim().length > 0 &&
+    GRADES.includes(candidate.grade) &&
+    typeof candidate.updatedAt === 'string'
+  )
+}
+
+function profilesFromRecords(records: SavedFeedbackRecord[]): StudentProfile[] {
+  const unique = new Map<string, StudentProfile>()
+  records.forEach((record) => {
+    const name = record.name.trim()
+    if (name && !unique.has(name)) {
+      unique.set(name, {
+        id: `student-migrated-${name}`,
+        name,
+        grade: record.grade,
+        updatedAt: record.generatedAt,
+      })
+    }
+  })
+  return Array.from(unique.values()).slice(0, MAX_STUDENTS)
 }
 
 function isStudentDailyRecord(value: unknown): value is StudentDailyRecord {

@@ -11,6 +11,7 @@ import type {
   FeedbackPreferences,
   Grade,
   HomeworkStatus,
+  StudentProfile,
   StudentDailyRecord,
   Subject,
 } from '../types/feedback'
@@ -20,7 +21,7 @@ type InputPageProps = {
   isGenerating: boolean
   preferences: FeedbackPreferences
   record: StudentDailyRecord
-  recentStudents: Array<{ name: string; grade: Grade }>
+  commonStudents: StudentProfile[]
   setRecord: Dispatch<SetStateAction<StudentDailyRecord>>
   setPreferences: Dispatch<SetStateAction<FeedbackPreferences>>
   onBack: () => void
@@ -48,7 +49,7 @@ export function InputPage({
   isGenerating,
   preferences,
   record,
-  recentStudents,
+  commonStudents,
   setRecord,
   setPreferences,
   onBack,
@@ -120,17 +121,17 @@ export function InputPage({
           />
         </FieldShell>
 
-        {recentStudents.length > 0 ? (
+        {commonStudents.length > 0 ? (
           <div className="-mt-2">
             <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
               <UserRound className="h-3.5 w-3.5" />
-              最近学生
+              常用学生
             </div>
             <div className="flex flex-wrap gap-2">
-              {recentStudents.map((student) => (
+              {commonStudents.slice(0, 6).map((student) => (
                 <button
                   className="min-h-9 rounded-full border border-slate-200 bg-white px-3 text-sm text-slate-700 transition active:bg-slate-50"
-                  key={`${student.name}-${student.grade}`}
+                  key={student.id}
                   onClick={() =>
                     setRecord((current) => ({ ...current, name: student.name, grade: student.grade }))
                   }
