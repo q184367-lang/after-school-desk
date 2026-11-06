@@ -6,8 +6,10 @@ import { noteGroups, toggleNote } from "./feedback-options";
 export function QuickNotes({
   record,
   onChange,
+  includeSubjects = true,
 }: {
   record: Observation;
+  includeSubjects?: boolean;
   onChange: (record: Observation) => void;
 }) {
   const [customGroup, setCustomGroup] = useState<string | null>(null),
@@ -96,7 +98,7 @@ export function QuickNotes({
   };
   return (
     <>
-      <SubjectChecks record={record} onChange={onChange} />
+      {includeSubjects && <SubjectChecks record={record} onChange={onChange} />}
       {noteGroups.slice(0, 2).map((group) => (
         <div className="choice-group" key={group.id}>
           <label>

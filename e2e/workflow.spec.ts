@@ -1,343 +1,352 @@
-import { test, expect } from "@playwright/test";
-test("多学生记录、保存刷新、审核、发送撤销和历史补发", async ({ page }) => {
-  await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "把每一份成长，认真记录。" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "记录反馈" }).first().click();
-  await page.getByRole("button", { name: "全部完成", exact: true }).click();
-  await page.getByRole("button", { name: "专注", exact: true }).click();
+import { test, expect, type Page } from "@playwright/test";
+import { initial, blank, key, today } from "../src/domain";
+async function nav(page: Page, section: "今日" | "待发" | "历史" | "更多") {
+  if ((page.viewportSize()?.width || 0) > 800) {
+    const labels = {
+      今日: "今日工作台",
+      待发: "待发送",
+      历史: "历史记录",
+      更多: "更多",
+    };
+    await page
+      .locator(".desktop-sidebar")
+      .getByRole("button", { name: labels[section], exact: true })
+      .click();
+  } else
+    await page
+      .getByRole("navigation", { name: "主导航" })
+      .getByRole("button", { name: section, exact: true })
+      .click();
+}
+async function first(page: Page) {
   await page
-    .getByRole("textbox", { name: "具体事件" })
-    .fill("数学第三题订正后能解释思路");
-  await page.getByRole("button", { name: "生成基础反馈" }).click();
-  await expect(page.getByRole("textbox", { name: "反馈文案" })).toContainText(
-    "",
-  );
-  expect(
-    await page.getByRole("textbox", { name: "反馈文案" }).inputValue(),
-  ).toContain("数学第三题");
-  await page.getByRole("button", { name: "关闭录入" }).click();
-  await page.reload();
-  await page.getByRole("button", { name: "继续处理" }).first().click();
-  await expect(page.getByRole("textbox", { name: "具体事件" })).toHaveValue(
-    "数学第三题订正后能解释思路",
-  );
-  await page.getByRole("button", { name: "审核通过", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "确认已发送", exact: true }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "确认已发送", exact: true }).click();
-  await expect(
-    page.getByText("实际发送时间：", { exact: false }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "撤销发送确认" }).click();
-  await expect(
-    page.getByRole("button", { name: "确认已发送", exact: true }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "确认已发送", exact: true }).click();
-  await page.getByRole("button", { name: "下一位", exact: false }).click();
-  await expect(page.getByRole("textbox", { name: "具体事件" })).toHaveValue("");
-  await page.getByRole("button", { name: "基本完成", exact: true }).click();
-  await page.getByRole("button", { name: "生成基础反馈" }).click();
-  await page.getByRole("button", { name: "关闭录入" }).click();
-  await page.getByLabel("反馈日期").fill("2026-11-04");
-  await page.getByRole("button", { name: "记录反馈" }).first().click();
-  await page.getByRole("button", { name: "部分未完成", exact: true }).click();
-  await page.getByRole("button", { name: "生成基础反馈" }).click();
-  expect(
-    await page.getByRole("textbox", { name: "反馈文案" }).inputValue(),
-  ).toContain("2026-11-04");
-  await page.getByRole("button", { name: "审核通过", exact: true }).click();
-  await page.getByRole("button", { name: "确认已发送", exact: true }).click();
-  await page.getByRole("button", { name: "关闭录入" }).click();
-  await page.getByRole("button", { name: "历史记录", exact: true }).click();
-  await expect(page.locator("tbody tr")).toHaveCount(1);
-  await expect(page.locator("tbody")).toContainText("已发送");
-  await expect(page.locator("body")).toHaveJSProperty(
-    "scrollWidth",
-    await page.evaluate(() => window.innerWidth),
-  );
-});
-test("AI 不可用保留记录与模板；学生添加停用与导出", async ({ page }) => {
-  await page.goto("/");
-  await page.route("**/api/polish", (route) =>
-    route.fulfill({ status: 503, contentType: "application/json", body: "{}" }),
-  );
-  await page.getByRole("button", { name: "记录反馈" }).first().click();
-  await page.getByRole("textbox", { name: "具体事件" }).fill("需继续检查标点");
-  await page.getByRole("button", { name: "AI 润色", exact: true }).click();
-  await expect(page.getByRole("textbox", { name: "反馈文案" })).toHaveValue(
-    /需继续检查标点/,
-  );
-  await expect(page.getByRole("textbox", { name: "具体事件" })).toHaveValue(
-    "需继续检查标点",
-  );
-  await page.getByRole("button", { name: "关闭录入" }).click();
-  await page.getByRole("button", { name: "学生管理", exact: true }).click();
-  await page.getByRole("button", { name: "添加学生", exact: false }).click();
-  await page.getByLabel("学生姓名").fill("测试同学");
-  await page.getByRole("button", { name: "保存学生", exact: true }).click();
-  await expect(page.getByText("测试同学", { exact: true })).toBeVisible();
-  await page
-    .locator(".manage-row")
-    .filter({ hasText: "测试同学" })
-    .getByRole("button", { name: "停用", exact: true })
+    .getByRole("button", { name: "林小满 未记录", exact: true })
     .click();
-  await expect(
-    page.locator(".manage-row").filter({ hasText: "测试同学" }),
-  ).toContainText("已停用");
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "导出全部数据 JSON" }).click();
-  expect((await download).suggestedFilename()).toContain(".json");
-});
-
-test("复制不标记发送，编辑撤销审核，历史待办可定位", async ({ page }) => {
+}
+async function generate(page: Page) {
+  await page
+    .getByRole("button", { name: "生成草稿，进入审核", exact: true })
+    .click();
+  await expect(page.getByRole("textbox", { name: "反馈文案" })).toBeVisible();
+}
+async function review(page: Page) {
+  await page.getByLabel("我已核对事实与待完成事项").check();
+  await page
+    .getByRole("button", { name: "审核通过，进入待发", exact: true })
+    .click();
+}
+test("记录、审核、复制、手动发送与撤销；下一位独立保存", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("反馈日期").fill("2026-11-03");
-  await page.getByRole("button", { name: "记录反馈" }).first().click();
-  await page.getByRole("button", { name: "全部完成", exact: true }).click();
-  await page.getByRole("button", { name: "生成基础反馈" }).click();
-  await page.getByRole("button", { name: "审核通过", exact: true }).click();
-  await page.evaluate(() => {
+  await expect(
+    page.getByRole("heading", { name: "今日工作台", exact: true }),
+  ).toBeVisible();
+  await first(page);
+  await page
+    .getByLabel("具体事件")
+    .fill("数学第3题漏看条件，提醒后读题并订正。");
+  await page.getByLabel("语文检查情况").selectOption("全部正确");
+  await page.getByLabel("语文订正情况").selectOption("无需订正");
+  await page.getByLabel("数学检查情况").selectOption("少量错题");
+  await page.getByLabel("数学订正情况").selectOption("已订正");
+  await page.getByLabel("书写工整程度").selectOption("基本工整");
+  await generate(page);
+  expect(await page.getByLabel("反馈文案").inputValue()).toContain(
+    "数学作业有少量错题，已经完成订正",
+  );
+  await expect(
+    page.getByRole("button", { name: "审核通过，进入待发" }),
+  ).toBeDisabled();
+  await review(page);
+  await page.evaluate(() =>
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText: async () => {} },
-    });
-  });
-  await page.getByRole("button", { name: "复制反馈", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "确认已发送", exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole("textbox", { name: "反馈文案" })
-    .fill("老师核对后的文案");
-  await expect(
-    page.getByRole("button", { name: "审核通过", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "确认已发送", exact: true }),
-  ).toHaveCount(0);
-  await page.getByRole("button", { name: "关闭录入" }).click();
-  await page.getByRole("button", { name: "今天", exact: true }).click();
-  await expect(page.locator(".history-pending")).toContainText("2026-11-03");
-  await page.locator(".pending-items button").first().click();
-  await expect(page.getByRole("textbox", { name: "反馈文案" })).toHaveValue(
-    "老师核对后的文案",
+    }),
   );
+  await page.getByRole("button", { name: "复制反馈", exact: true }).click();
+  await expect(page.getByText("已复制 · 尚未确认发送")).toBeVisible();
+  const before = (await page.evaluate(
+    () =>
+      Object.values(
+        JSON.parse(localStorage.getItem("after-school-workbench-v2")!)
+          .feedbacks,
+      )[0],
+  )) as any;
+  expect(before.status).toBe("待发送");
+  expect(before.sentAt).toBeNull();
+  await page
+    .getByRole("button", { name: "我已实际发送，确认标记", exact: true })
+    .click();
+  await expect(page.getByText("实际发送时间", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "撤销发送确认", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "我已实际发送，确认标记", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "下一位", exact: true }).click();
+  await expect(page.getByLabel("具体事件")).toHaveValue("");
+  await expect(page.getByLabel("数学检查情况")).toHaveValue("");
+  await page.reload();
+  await page
+    .getByRole("button", { name: "林小满 待发送", exact: true })
+    .click();
+  await expect(
+    page.getByText("数学第3题漏看条件", { exact: false }),
+  ).toBeVisible();
 });
-
-test("本机保存失败明确提示，删除单条反馈不影响其他学生", async ({ page }) => {
+test("记录修改后阻止审核、恢复上一版保留文案与观察", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "记录反馈" }).first().click();
-  await page.getByRole("button", { name: "全部完成", exact: true }).click();
-  await page.getByRole("button", { name: "下一位", exact: false }).click();
-  await page.getByRole("button", { name: "基本完成", exact: true }).click();
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "删除此日反馈" }).click();
-  await expect(page.locator("tbody tr").first()).toContainText("全部完成");
-  await expect(page.locator("tbody tr").nth(1)).toContainText("未记录");
-  await page.getByRole("button", { name: "记录反馈" }).first().click();
+  await first(page);
+  await page.getByLabel("具体事件").fill("原始真实事件");
+  await generate(page);
+  await page.getByLabel("反馈文案").fill("老师人工修改后的文案");
+  await page.getByRole("button", { name: "换个说法", exact: true }).click();
+  await page.getByRole("button", { name: "恢复上一版", exact: true }).click();
+  await expect(page.getByLabel("反馈文案")).toHaveValue("老师人工修改后的文案");
+  await page.getByRole("button", { name: "返回修改记录", exact: true }).click();
+  await page.getByLabel("具体事件").fill("后来补充的真实事件");
+  await page
+    .locator(".steps")
+    .getByRole("button", { name: "审核", exact: true })
+    .click();
+  await expect(page.getByRole("alert")).toContainText("记录已更新");
+  await expect(page.getByLabel("我已核对事实与待完成事项")).toBeDisabled();
+  await page.getByRole("button", { name: "更新草稿", exact: true }).click();
+  expect(await page.getByLabel("反馈文案").inputValue()).toContain(
+    "后来补充的真实事件",
+  );
+  await review(page);
+});
+test("历史补发日期准确，历史和待发可找到跨日期记录", async ({ page }) => {
+  const d = initial();
+  const old = blank(d.students[0].id, "2026-11-05");
+  old.record.event = "历史真实观察";
+  old.text = "11月5日的历史反馈";
+  old.status = "待审核";
+  d.feedbacks[key(old.studentId, old.date)] = old;
+  await page.addInitScript(
+    (d) => localStorage.setItem("after-school-workbench-v2", JSON.stringify(d)),
+    d,
+  );
+  await page.goto("/");
+  await nav(page, "历史");
+  await page.getByRole("button", { name: "查看并补发", exact: true }).click();
+  await expect(page.getByLabel("反馈日期")).toHaveValue("2026-11-05");
+  await review(page);
+  await page
+    .getByRole("button", { name: "我已实际发送，确认标记", exact: true })
+    .click();
+  const result = await page.evaluate(
+    () =>
+      JSON.parse(localStorage.getItem("after-school-workbench-v2")!).feedbacks[
+        "demo-0:2026-11-05"
+      ],
+  );
+  expect(result.date).toBe("2026-11-05");
+  expect(result.sentAt).toBeTruthy();
+});
+test("学生管理、停用、偏好与数据导出可用", async ({ page }) => {
+  await page.goto("/");
+  await nav(page, "更多");
+  await page
+    .locator("main")
+    .getByRole("button", { name: "学生管理", exact: true })
+    .click();
+  await page.getByRole("button", { name: "添加学生", exact: true }).click();
+  await page.getByLabel("学生姓名").fill("虚拟测试同学");
+  await page.getByRole("button", { name: "保存学生", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "虚拟测试同学 三年级" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "虚拟测试同学 三年级" }).click();
+  await page.getByLabel("在托学生").uncheck();
+  await page.getByRole("button", { name: "保存学生", exact: true }).click();
+  await page.getByRole("button", { name: /已停用/ }).click();
+  await expect(
+    page.getByRole("button", { name: "虚拟测试同学 三年级" }),
+  ).toBeVisible();
+  await nav(page, "更多");
+  await page
+    .locator("main")
+    .getByRole("button", { name: "设置", exact: true })
+    .click();
+  await page.getByLabel("默认篇幅").selectOption("详细");
+  await page.getByLabel("默认语气").selectOption("温和鼓励");
+  await page.getByLabel("少量表情").check();
+  const downloaded = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "导出全部数据 JSON", exact: true })
+    .click();
+  expect((await downloaded).suggestedFilename()).toContain(".json");
+  await page.reload();
+  await nav(page, "更多");
+  await page
+    .locator("main")
+    .getByRole("button", { name: "设置", exact: true })
+    .click();
+  await expect(page.getByLabel("默认篇幅")).toHaveValue("详细");
+  await expect(page.getByLabel("默认语气")).toHaveValue("温和鼓励");
+});
+test("AI 失败保留草稿、保存失败不会进入审核", async ({ page }) => {
+  await page.route("**/api/polish", (r) =>
+    r.fulfill({ status: 503, body: "{}", contentType: "application/json" }),
+  );
+  await page.goto("/");
+  await first(page);
+  await page.getByLabel("具体事件").fill("不可丢失的真实观察");
+  await generate(page);
+  const text = await page.getByLabel("反馈文案").inputValue();
+  await page.locator(".original-record>summary").click();
+  await page.locator(".review-more summary").click();
+  await page.getByRole("button", { name: "AI 润色", exact: true }).click();
+  await expect(page.getByLabel("反馈文案")).toHaveValue(text);
+  await page.getByRole("button", { name: "返回修改记录", exact: true }).click();
   await page.evaluate(() => {
     Storage.prototype.setItem = () => {
       throw new DOMException("QuotaExceededError");
     };
   });
-  await page.getByRole("button", { name: "专注", exact: true }).click();
+  await page
+    .getByRole("button", { name: "生成草稿，进入审核", exact: true })
+    .click();
   await expect(page.getByRole("alert")).toContainText("保存失败");
+  await expect(page.getByLabel("具体事件")).toBeVisible();
 });
-
-test("书写纪律及自定义内容可保存，换说法不改变记录或串到下位学生", async ({
-  page,
-}) => {
+test("新版兼容旧记录，删除此日反馈不影响其他日期", async ({ page }) => {
+  const d = initial();
+  for (const date of ["2026-11-04", "2026-11-05"]) {
+    const f = blank("demo-0", date);
+    f.record.accuracy = { math: 90 };
+    f.record.event = "旧版真实记录";
+    f.text = "旧版人工文案";
+    f.status = "待审核";
+    d.feedbacks[key(f.studentId, date)] = f;
+  }
+  await page.addInitScript((d) => {
+    if (!localStorage.getItem("after-school-workbench-v2"))
+      localStorage.setItem("after-school-workbench-v2", JSON.stringify(d));
+  }, d);
   await page.goto("/");
-  await page.getByRole("button", { name: "记录反馈" }).first().click();
-  await page
-    .getByRole("button", { name: "书写工整程度：基本工整", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "课堂纪律：偶尔交谈", exact: true })
-    .click();
-  await page.getByText("语文具体表现", { exact: true }).click();
-  await page.getByRole("button", { name: "朗读较流利", exact: true }).click();
-  await page.getByText("同伴相处", { exact: true }).click();
-  const social = page
-    .locator(".observation-group")
-    .filter({ has: page.locator("summary").filter({ hasText: "同伴相处" }) });
-  await social.getByRole("button", { name: "自定义", exact: true }).click();
-  await page.getByLabel("同伴相处自定义内容").fill("主动邀请新同学一起阅读");
-  await social.getByRole("button", { name: "添加", exact: true }).click();
-  await page
-    .getByRole("textbox", { name: "具体事件" })
-    .fill("语文第2题订正后重新做对");
-  await page.getByRole("button", { name: "生成基础反馈", exact: true }).click();
-  const first = await page
-    .getByRole("textbox", { name: "反馈文案" })
-    .inputValue();
-  for (const phrase of [
-    "书写基本工整",
-    "偶尔会与同伴交谈",
-    "朗读",
-    "主动邀请新同学一起阅读",
-  ])
-    expect(first).toContain(phrase);
-  await page.getByRole("button", { name: "换个说法", exact: true }).click();
-  const second = await page
-    .getByRole("textbox", { name: "反馈文案" })
-    .inputValue();
-  expect(second).not.toBe(first);
-  expect(second).toContain("语文第2题订正后重新做对");
-  await page.getByRole("button", { name: "关闭录入", exact: true }).click();
-  await page.reload();
-  await page.getByRole("button", { name: "继续处理" }).first().click();
-  await expect(
-    page.getByRole("button", { name: "书写工整程度：基本工整", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "下一位", exact: false }).click();
-  await expect(
-    page.getByRole("button", { name: "书写工整程度：未记录", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-    await page.evaluate(() => innerWidth),
-  );
-});
-
-test("升级后兼容旧记录，自定义可撤销，冲突学科选项不会同时选中", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await page.evaluate(() =>
-    localStorage.setItem(
-      "after-school-workbench-v2",
-      JSON.stringify({
-        version: 1,
-        students: [
-          {
-            id: "legacy",
-            name: "旧版测试同学",
-            grade: "三年级",
-            active: true,
-            createdAt: new Date().toISOString(),
-          },
-        ],
-        settings: { style: "自然亲切", emoji: false },
-        feedbacks: {
-          "legacy:2026-11-04": {
-            studentId: "legacy",
-            date: "2026-11-04",
-            record: {
-              homework: "基本完成",
-              quality: "一般",
-              focus: "偶尔分心",
-              attitudes: ["配合老师"],
-              improvements: ["书写规范"],
-              event: "旧版真实记录保留",
-              accuracy: { math: 90 },
-            },
-            text: "旧版人工修改后的反馈",
-            status: "待审核",
-            sentAt: null,
-            updatedAt: new Date().toISOString(),
-          },
-        },
-      }),
-    ),
-  );
-  await page.reload();
-  await page.getByLabel("反馈日期").fill("2026-11-04");
-  await page.getByRole("button", { name: "继续处理" }).first().click();
-  await expect(page.getByRole("textbox", { name: "反馈文案" })).toHaveValue(
-    "旧版人工修改后的反馈",
-  );
-  await expect(page.getByRole("textbox", { name: "具体事件" })).toHaveValue(
-    "旧版真实记录保留",
-  );
-  await page.getByText("数学具体表现", { exact: true }).click();
-  await page.getByRole("button", { name: "计算较准确", exact: true }).click();
-  await page.getByRole("button", { name: "计算仍有错漏", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "计算较准确", exact: true }),
-  ).toHaveAttribute("aria-pressed", "false");
-  await expect(
-    page.getByRole("button", { name: "计算仍有错漏", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "计算仍有错漏", exact: true }).click();
-  await page.getByRole("button", { name: "生成基础反馈", exact: true }).click();
-  const text = await page
-    .getByRole("textbox", { name: "反馈文案" })
-    .inputValue();
-  expect(text).toContain("旧版真实记录保留");
-  expect(text).not.toContain("数学计算");
-  expect(text).toContain("数学作业正确率为90%");
-  const legacy = await page.evaluate(
+  await nav(page, "历史");
+  await page.getByLabel("开始日期").fill("2026-11-04");
+  await page.getByLabel("结束日期").fill("2026-11-04");
+  await page.getByRole("button", { name: "编辑反馈记录", exact: true }).click();
+  await expect(page.getByLabel("具体事件")).toHaveValue("旧版真实记录");
+  await expect(page.getByText("详细记录：具体百分比（选填）")).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "删除此日反馈" }).click();
+  const records = await page.evaluate(
     () =>
-      JSON.parse(localStorage.getItem("after-school-workbench-v2")!).feedbacks[
-        "legacy:2026-11-04"
-      ],
+      JSON.parse(localStorage.getItem("after-school-workbench-v2")!).feedbacks,
   );
-  expect(legacy.record.accuracy.math).toBe(90);
+  expect(records["demo-0:2026-11-04"]).toBeUndefined();
+  expect(records["demo-0:2026-11-05"].record.accuracy.math).toBe(90);
+});
+test("日期切换不会覆盖记录，所有页面无横向溢出", async ({ page }) => {
+  await page.goto("/");
+  const originalDate = await page.getByLabel("反馈日期").inputValue();
+  await first(page);
+  await page.getByLabel("具体事件").fill("当天记录");
+  await page.getByLabel("反馈日期").fill("2026-11-03");
+  await expect(page.getByLabel("具体事件")).toHaveValue("");
+  await page.getByLabel("具体事件").fill("历史记录");
+  await page.getByLabel("反馈日期").fill(originalDate);
+  await expect(page.getByLabel("具体事件")).toHaveValue("当天记录");
+  await page
+    .locator("header")
+    .getByRole("button", { name: "今日工作台", exact: true })
+    .click();
+  for (const tab of ["今日", "待发", "历史", "更多"] as const) {
+    await nav(page, tab);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(await page.evaluate(() => innerWidth));
+  }
 });
 
-test("分科检查与订正快捷记录、撤销、持久化和学生隔离", async ({ page }) => {
+test("延迟复制不能撤销已发送状态，自动排版不能解除过期草稿", async ({
+  page,
+}) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "记录反馈" }).first().click();
-  await expect(page.locator(".rate-details")).toHaveCount(0);
+  await first(page);
+  await page.getByLabel("具体事件").fill("最初记录");
+  await generate(page);
+  await page.getByRole("button", { name: "返回修改记录", exact: true }).click();
+  await page.getByLabel("具体事件").fill("更新记录");
+  await page
+    .locator(".steps")
+    .getByRole("button", { name: "审核", exact: true })
+    .click();
+  await page.locator(".original-record>summary").click();
+  await page.locator(".review-more summary").click();
   await expect(
-    page.getByText("详细记录：具体百分比（选填）", { exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByLabel("数学正确率", { exact: true }),
-  ).not.toBeVisible();
+    page.getByRole("button", { name: "重新排版", exact: true }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "更新草稿", exact: true }).click();
+  await review(page);
   await page
-    .getByRole("button", { name: "语文检查情况：全部正确", exact: true })
+    .locator("header")
+    .getByRole("button", { name: "今日工作台", exact: true })
     .click();
-  await page
-    .getByRole("button", { name: "语文订正情况：无需订正", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "数学检查情况：少量错题", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "数学订正情况：已订正", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "英语检查情况：尚未检查", exact: true })
-    .click();
-  await page.getByRole("button", { name: "生成基础反馈", exact: true }).click();
-  let text = await page.getByRole("textbox", { name: "反馈文案" }).inputValue();
-  expect(text).toContain("数学作业有少量错题，已经完成订正");
-  expect(text).toContain("语文作业全部正确，无需订正");
-  expect(text).toContain("英语作业尚未检查");
-  expect(text).not.toContain("%");
-  await page.getByRole("button", { name: "关闭录入" }).click();
-  await page.reload();
-  await page.getByRole("button", { name: "继续处理" }).first().click();
-  await expect(
-    page.getByRole("button", { name: "数学订正情况：已订正", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await page
-    .getByRole("button", { name: "数学订正情况：已订正", exact: true })
-    .click();
-  await page.getByRole("button", { name: "生成基础反馈", exact: true }).click();
-  text = await page.getByRole("textbox", { name: "反馈文案" }).inputValue();
-  expect(text).toContain("数学作业有少量错题");
-  expect(text).not.toContain("已经完成订正");
-  await page
-    .getByRole("button", { name: "数学检查情况：错题较多", exact: true })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "数学检查情况：少量错题", exact: true }),
-  ).toHaveAttribute("aria-pressed", "false");
-  await page.getByRole("button", { name: "下一位", exact: false }).click();
-  await expect(
-    page.getByRole("button", { name: "数学检查情况：错题较多", exact: true }),
-  ).toHaveAttribute("aria-pressed", "false");
-  await page.getByRole("button", { name: "生成基础反馈", exact: true }).click();
-  expect(
-    await page.getByRole("textbox", { name: "反馈文案" }).inputValue(),
-  ).not.toContain("数学作业");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-    await page.evaluate(() => innerWidth),
+  await nav(page, "待发");
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: () =>
+          new Promise<void>((resolve) => {
+            (window as any).finishCopy = resolve;
+          }),
+      },
+    }),
   );
+  await page.getByRole("button", { name: "复制反馈", exact: true }).click();
+  await page
+    .getByRole("button", { name: "我已实际发送，确认标记", exact: true })
+    .click();
+  await page.evaluate(() => {
+    (window as any).finishCopy();
+  });
+  await page.waitForTimeout(100);
+  const f = (await page.evaluate(
+    () =>
+      Object.values(
+        JSON.parse(localStorage.getItem("after-school-workbench-v2")!)
+          .feedbacks,
+      )[0],
+  )) as any;
+  expect(f.status).toBe("已发送");
+  expect(f.sentAt).toBeTruthy();
+});
+test("未收到同步事件时也拒绝覆盖其他标签页写入，损坏数据保持只读", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await first(page);
+  await page.getByLabel("具体事件").fill("老师甲记录");
+  await page.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem("after-school-workbench-v2")!);
+    d.students[0].grade = "外部标签页的新年级";
+    localStorage.setItem("after-school-workbench-v2", JSON.stringify(d));
+  });
+  await page.getByLabel("书写工整程度").selectOption("基本工整");
+  await expect(page.getByRole("alert")).toContainText("其他标签页");
+  let d = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("after-school-workbench-v2")!),
+  );
+  expect(d.students[0].grade).toBe("外部标签页的新年级");
+  await page.evaluate(() => {
+    localStorage.setItem("after-school-workbench-v2", "corrupted-original");
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "after-school-workbench-v2" }),
+    );
+  });
+  await expect(page.getByRole("alert")).toContainText("无法读取");
+  await expect(
+    page.getByRole("button", { name: "生成草稿，进入审核" }),
+  ).toBeDisabled();
+  expect(
+    await page.evaluate(() =>
+      localStorage.getItem("after-school-workbench-v2"),
+    ),
+  ).toBe("corrupted-original");
 });

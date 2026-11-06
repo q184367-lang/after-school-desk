@@ -42,12 +42,15 @@ export interface Feedback {
   sentAt: string | null;
   updatedAt: string;
   generationCount?: number;
+  generatedFrom?: string;
+  previousDraft?: { text: string; source?: string };
+  copiedAt?: string | null;
 }
 export interface Data {
   version: 1;
   students: Student[];
   feedbacks: Record<string, Feedback>;
-  settings: { style: Style; emoji: boolean };
+  settings: { style: Style; emoji: boolean; length?: "简短" | "详细" };
 }
 export const today = () => {
   const d = new Date();
@@ -104,6 +107,12 @@ export function transition(
   f: Feedback,
   action: "review" | "send" | "undo",
 ): Feedback {
+  if (
+    action === "review" &&
+    f.generatedFrom !== undefined &&
+    f.generatedFrom !== JSON.stringify(f.record)
+  )
+    throw Error("记录已更新，请更新文案后重新审核");
   if (action === "review" && (!f.text.trim() || f.status !== "待审核"))
     throw Error("请先生成或填写文案，再审核");
   if (action === "send" && f.status !== "待发送") throw Error("请先审核反馈");
@@ -137,6 +146,11 @@ export function validData(d: unknown): d is Data {
     !v.settings ||
     !["自然亲切", "简洁专业", "温和鼓励"].includes(v.settings.style) ||
     typeof v.settings.emoji !== "boolean"
+  )
+    return false;
+  if (
+    v.settings.length !== undefined &&
+    !["简短", "详细"].includes(v.settings.length)
   )
     return false;
   const ids = new Set<string>();
@@ -246,6 +260,23 @@ export function validData(d: unknown): d is Data {
             Array.isArray(items) &&
             items.every((item) => typeof item === "string"),
         ))
+    )
+      return false;
+    if (f.generatedFrom !== undefined && typeof f.generatedFrom !== "string")
+      return false;
+    if (
+      f.previousDraft !== undefined &&
+      (!f.previousDraft ||
+        typeof f.previousDraft.text !== "string" ||
+        (f.previousDraft.source !== undefined &&
+          typeof f.previousDraft.source !== "string"))
+    )
+      return false;
+    if (
+      f.copiedAt !== undefined &&
+      f.copiedAt !== null &&
+      (typeof f.copiedAt !== "string" ||
+        !Number.isFinite(Date.parse(f.copiedAt)))
     )
       return false;
     if (

@@ -1,0 +1,694 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  ChevronRight,
+  Check,
+  Users,
+  Settings,
+  Download,
+  Info,
+  Plus,
+  Search,
+  ArrowLeft,
+  Copy,
+  Send,
+  Clock,
+} from "lucide-react";
+import {
+  blank,
+  key,
+  today,
+  transition,
+  type Feedback,
+  type Student,
+  type Style,
+} from "../domain";
+import { useWorkbench } from "../store";
+import { Badge, Empty, SearchBox, RecordRow, timeLabel } from "./Common";
+export function Home() {
+  const { data, date, open, navigate } = useWorkbench(),
+    [search, setSearch] = useState(""),
+    [filter, setFilter] = useState("全部");
+  const active = data.students.filter((s) => s.active),
+    get = (id: string) => data.feedbacks[key(id, date)] || blank(id, date),
+    sent = active.filter((s) => get(s.id).status === "已发送").length;
+  const visible = active
+    .filter((s) => s.name.includes(search) || s.grade.includes(search))
+    .filter(
+      (s) =>
+        filter === "全部" ||
+        (filter === "未完成" && get(s.id).status !== "已发送") ||
+        (filter === "已发送" && get(s.id).status === "已发送"),
+    );
+  const historical = Object.values(data.feedbacks).filter(
+    (f) => f.date < date && f.status !== "已发送",
+  );
+  const next = active.find((s) => get(s.id).status !== "已发送");
+  return (
+    <div className="page home-page">
+      <div className="page-title">
+        <h1>今日工作台</h1>
+        <span>{active.length} 位学生</span>
+      </div>
+      <div className="progress-summary">
+        <span>
+          已发送 <b>{sent}</b> / {active.length}
+        </span>
+        <progress value={sent} max={active.length || 1} />
+      </div>
+      {sent < active.length && (
+        <button className="reminder" onClick={() => setFilter("未完成")}>
+          <span>还有 {active.length - sent} 份反馈待完成</span>
+          <span>
+            查看未完成
+            <ChevronRight size={15} />
+          </span>
+        </button>
+      )}
+      {historical.length > 0 && (
+        <button className="history-alert" onClick={() => navigate("history")}>
+          <Clock size={15} />
+          还有 {historical.length} 份历史反馈未发送
+          <ChevronRight size={14} />
+        </button>
+      )}
+      <section className="surface student-surface">
+        <SearchBox value={search} onChange={setSearch} />
+        <div className="segments">
+          {["全部", "未完成", "已发送"].map((v) => (
+            <button
+              key={v}
+              className={filter === v ? "selected" : ""}
+              onClick={() => setFilter(v)}
+            >
+              {v}
+              <small>
+                {v === "全部"
+                  ? active.length
+                  : v === "未完成"
+                    ? active.length - sent
+                    : sent}
+              </small>
+            </button>
+          ))}
+        </div>
+        <div className="student-list">
+          {visible.map((s) => (
+            <button
+              key={s.id}
+              className="student-row"
+              aria-label={`${s.name} ${get(s.id).status}`}
+              onClick={() => open(s.id)}
+            >
+              <span className="initial-avatar">{s.name[0]}</span>
+              <b>{s.name}</b>
+              <span className="grade">{s.grade}</span>
+              <Badge status={get(s.id).status} />
+              <ChevronRight size={16} />
+            </button>
+          ))}
+        </div>
+        {!visible.length && (
+          <Empty
+            title={active.length ? "没有匹配的学生" : "还没有在托学生"}
+            text={
+              active.length
+                ? "试试其他姓名或筛选条件。"
+                : "到“更多 → 学生管理”添加学生即可开始。"
+            }
+          />
+        )}
+      </section>
+      {next && (
+        <button className="primary wide" onClick={() => open(next.id)}>
+          继续处理 {next.name}
+        </button>
+      )}
+      <p className="footnote">
+        <Check size={14} /> 本机保存 · 未云端同步
+      </p>
+    </div>
+  );
+}
+export function Pending() {
+  const { data, put, markCopied, open, notify } = useWorkbench(),
+    [selected, setSelected] = useState(""),
+    [lastSent, setLastSent] = useState<Feedback | null>(null);
+  const entries = Object.values(data.feedbacks)
+    .filter((f) => f.status === "待发送")
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const f =
+    entries.find((f) => key(f.studentId, f.date) === selected) || entries[0];
+  const name = f ? data.students.find((s) => s.id === f.studentId)?.name : "";
+  const copy = async () => {
+    if (!f) return;
+    try {
+      await navigator.clipboard.writeText(f.text);
+      if (markCopied(f.studentId, f.date, f.text))
+        notify("已复制，请实际发送给家长后再确认");
+    } catch {
+      notify("复制失败，请选中文案手动复制");
+    }
+  };
+  return (
+    <div className="page">
+      <div className="page-title">
+        <h1>待发送</h1>
+        <span>已审核 {entries.length} 份</span>
+      </div>
+      <p className="page-description">复制后，实际发给家长再确认。</p>
+      {lastSent && (
+        <div className="success-inline">
+          <Check size={16} />
+          已确认 {
+            data.students.find((s) => s.id === lastSent.studentId)?.name
+          }{" "}
+          的发送
+          <button
+            onClick={() => {
+              const current =
+                data.feedbacks[key(lastSent.studentId, lastSent.date)];
+              if (
+                current?.status === "已发送" &&
+                put(transition(current, "undo"))
+              ) {
+                setLastSent(null);
+                notify("已撤销发送确认");
+              }
+            }}
+          >
+            撤销
+          </button>
+        </div>
+      )}
+      {entries.length > 0 ? (
+        <>
+          <section className="surface compact-list">
+            {entries.map((item) => (
+              <button
+                className={
+                  key(item.studentId, item.date) === key(f.studentId, f.date)
+                    ? "queue-row selected-row"
+                    : "queue-row"
+                }
+                key={key(item.studentId, item.date)}
+                onClick={() => setSelected(key(item.studentId, item.date))}
+              >
+                <b>
+                  {data.students.find((s) => s.id === item.studentId)?.name}
+                </b>
+                <span>{item.date === today() ? "今天" : item.date}</span>
+                <Badge status={item.status} />
+              </button>
+            ))}
+          </section>
+          <section className="surface message-panel">
+            <div className="message-heading">
+              <h2>{name}</h2>
+              <span className="neutral-tag">已审核</span>
+            </div>
+            <p className="muted">反馈日期 {f.date}</p>
+            <div className="message-content" tabIndex={0}>
+              {f.text}
+            </div>
+            <div className="copy-state">
+              {f.copiedAt ? "已复制 · 尚未确认发送" : "尚未复制 · 尚未确认发送"}
+            </div>
+            <button className="secondary wide" onClick={copy}>
+              <Copy size={17} />
+              {f.copiedAt ? "再次复制" : "复制反馈"}
+            </button>
+            <button
+              className="primary wide"
+              onClick={() => {
+                const sent = transition(f, "send");
+                if (put(sent)) {
+                  setLastSent(sent);
+                  notify("已记录实际发送时间");
+                }
+              }}
+            >
+              我已实际发送，确认标记
+            </button>
+            <p className="footnote">确认后记录发送时间，可撤销。</p>
+          </section>
+          <button
+            className="text-button centered"
+            onClick={() => open(f.studentId, f.date, "review")}
+          >
+            返回审核修改
+          </button>
+        </>
+      ) : (
+        <section className="surface">
+          <Empty
+            title="当前没有待发送反馈"
+            text="记录并审核通过的反馈会出现在这里。"
+          />
+        </section>
+      )}
+    </div>
+  );
+}
+export function HistoryPage() {
+  const { data, open } = useWorkbench(),
+    [search, setSearch] = useState(""),
+    [student, setStudent] = useState(""),
+    [from, setFrom] = useState(""),
+    [to, setTo] = useState(""),
+    [onlyPending, setOnlyPending] = useState(false),
+    [selected, setSelected] = useState("");
+  const list = Object.values(data.feedbacks)
+    .filter(
+      (f) =>
+        (!student || f.studentId === student) &&
+        (!from || f.date >= from) &&
+        (!to || f.date <= to) &&
+        (!onlyPending || f.status !== "已发送") &&
+        (data.students.find((s) => s.id === f.studentId)?.name || "").includes(
+          search,
+        ),
+    )
+    .sort(
+      (a, b) =>
+        b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt),
+    );
+  const f = list.find((f) => key(f.studentId, f.date) === selected) || list[0];
+  return (
+    <div className="page">
+      <div className="page-title">
+        <h1>历史记录</h1>
+      </div>
+      <SearchBox value={search} onChange={setSearch} />
+      <div className="history-filters">
+        <label>
+          学生
+          <select
+            aria-label="筛选学生"
+            value={student}
+            onChange={(e) => setStudent(e.target.value)}
+          >
+            <option value="">全部学生</option>
+            {data.students.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+                {s.active ? "" : "（已停用）"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="range">
+          <label>
+            开始日期
+            <input
+              aria-label="开始日期"
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+            />
+          </label>
+          <label>
+            结束日期
+            <input
+              aria-label="结束日期"
+              type="date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            />
+          </label>
+        </div>
+        <label className="check-label">
+          <input
+            type="checkbox"
+            checked={onlyPending}
+            onChange={(e) => setOnlyPending(e.target.checked)}
+          />
+          仅看未发送
+        </label>
+      </div>
+      <section className="surface history-list">
+        {list.map((item) => (
+          <div
+            className={
+              key(f.studentId, f.date) === key(item.studentId, item.date)
+                ? "selected-record"
+                : ""
+            }
+            key={key(item.studentId, item.date)}
+          >
+            <RecordRow
+              f={item}
+              onClick={() => setSelected(key(item.studentId, item.date))}
+            />
+          </div>
+        ))}
+        {!list.length && (
+          <Empty
+            title="没有匹配的历史反馈"
+            text="可调整日期范围，或在今日工作台选择历史日期补录。"
+          />
+        )}
+      </section>
+      {f && (
+        <section className="surface message-panel">
+          <h2>{f.date} 的反馈</h2>
+          {f.date !== today() && (
+            <p className="historical-note">历史反馈 · 所属日期保持 {f.date}</p>
+          )}
+          <div className="message-content">
+            {f.text || "尚未生成文案，请进入记录页补充。"}
+          </div>
+          <div className="metadata-row">
+            <span>更新时间</span>
+            <span>{timeLabel(f.updatedAt)}</span>
+          </div>
+          <div className="metadata-row">
+            <span>实际发送</span>
+            <span>{timeLabel(f.sentAt)}</span>
+          </div>
+          <button
+            className="primary wide"
+            onClick={() => open(f.studentId, f.date)}
+          >
+            {f.status === "已发送" ? "查看发送记录" : "查看并补发"}
+          </button>
+          <button
+            className="text-button centered"
+            onClick={() => open(f.studentId, f.date, "record")}
+          >
+            编辑反馈记录
+          </button>
+        </section>
+      )}
+    </div>
+  );
+}
+export function More() {
+  const { navigate } = useWorkbench();
+  return (
+    <div className="page">
+      <div className="page-title">
+        <h1>更多</h1>
+      </div>
+      <section className="surface link-list">
+        <button onClick={() => navigate("students")}>
+          <Users size={20} />
+          <span>学生管理</span>
+          <ChevronRight size={17} />
+        </button>
+        <button onClick={() => navigate("settings")}>
+          <Settings size={20} />
+          <span>设置</span>
+          <ChevronRight size={17} />
+        </button>
+      </section>
+      <p className="footnote">晚托工作台 · 老师的每日工作空间</p>
+    </div>
+  );
+}
+function StudentForm({
+  student,
+  onClose,
+  onSave,
+}: {
+  student: Student;
+  onClose: () => void;
+  onSave: (s: Student) => void;
+}) {
+  const [draft, setDraft] = useState(student),
+    dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="student-dialog"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (draft.name.trim() && draft.grade.trim())
+            onSave({
+              ...draft,
+              name: draft.name.trim(),
+              grade: draft.grade.trim(),
+            });
+        }}
+      >
+        <div className="dialog-title">
+          <h2>学生资料</h2>
+          <button type="button" onClick={onClose}>
+            取消
+          </button>
+        </div>
+        <label className="form-label">
+          姓名
+          <input
+            autoFocus
+            aria-label="学生姓名"
+            required
+            maxLength={30}
+            value={draft.name}
+            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+          />
+        </label>
+        <label className="form-label">
+          年级
+          <input
+            aria-label="学生年级"
+            required
+            maxLength={30}
+            value={draft.grade}
+            onChange={(e) => setDraft({ ...draft, grade: e.target.value })}
+          />
+        </label>
+        <label className="check-label">
+          <input
+            type="checkbox"
+            checked={draft.active}
+            onChange={(e) => setDraft({ ...draft, active: e.target.checked })}
+          />
+          在托学生
+        </label>
+        <p className="muted">停用后保留历史反馈。</p>
+        <button className="primary wide" type="submit">
+          保存学生
+        </button>
+      </form>
+    </dialog>
+  );
+}
+export function Students() {
+  const { data, save, notify } = useWorkbench(),
+    [search, setSearch] = useState(""),
+    [active, setActive] = useState(true),
+    [form, setForm] = useState<Student | null>(null);
+  const list = data.students.filter(
+    (s) =>
+      s.active === active &&
+      (s.name.includes(search) || s.grade.includes(search)),
+  );
+  return (
+    <div className="page">
+      <div className="page-title">
+        <h1>学生管理</h1>
+      </div>
+      <SearchBox
+        value={search}
+        onChange={setSearch}
+        placeholder="搜索姓名或年级"
+      />
+      <div className="segments">
+        {[true, false].map((value) => (
+          <button
+            className={value === active ? "selected" : ""}
+            key={String(value)}
+            onClick={() => setActive(value)}
+          >
+            {value ? "在托" : "已停用"}（
+            {data.students.filter((s) => s.active === value).length}）
+          </button>
+        ))}
+      </div>
+      <section className="surface">
+        {list.map((s) => (
+          <button
+            className="student-row"
+            key={s.id}
+            onClick={() => setForm({ ...s })}
+          >
+            <span className="initial-avatar">{s.name[0]}</span>
+            <b>{s.name}</b>
+            <span className="grade">{s.grade}</span>
+            <ChevronRight size={17} />
+          </button>
+        ))}
+        {!list.length && (
+          <Empty
+            title={active ? "没有在托学生" : "没有停用学生"}
+            text="添加新学生或调整筛选条件。"
+          />
+        )}
+      </section>
+      <p className="footnote">
+        点击学生可编辑姓名、年级或停用。停用后保留历史反馈。
+      </p>
+      <button
+        className="primary wide"
+        onClick={() =>
+          setForm({
+            id: crypto.randomUUID(),
+            name: "",
+            grade: "三年级",
+            active: true,
+            createdAt: new Date().toISOString(),
+          })
+        }
+      >
+        添加学生
+      </button>
+      <p className="footnote">首次示例均为虚拟学生资料。</p>
+      {form && (
+        <StudentForm
+          student={form}
+          onClose={() => setForm(null)}
+          onSave={(s) => {
+            if (
+              save({
+                ...data,
+                students: data.students.some((x) => x.id === s.id)
+                  ? data.students.map((x) => (x.id === s.id ? s : x))
+                  : [...data.students, s],
+              })
+            ) {
+              setForm(null);
+              notify("学生资料已保存");
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}
+export function SettingsPage() {
+  const { data, save, exportData, notify } = useWorkbench(),
+    [showAi, setShowAi] = useState(false);
+  return (
+    <div className="page">
+      <div className="page-title">
+        <h1>设置</h1>
+      </div>
+      <h2 className="section-label">反馈偏好</h2>
+      <section className="surface settings-list">
+        <label>
+          <span>默认篇幅</span>
+          <select
+            aria-label="默认篇幅"
+            value={data.settings.length || "简短"}
+            onChange={(e) =>
+              save({
+                ...data,
+                settings: {
+                  ...data.settings,
+                  length: e.target.value as "简短" | "详细",
+                },
+              })
+            }
+          >
+            <option>简短</option>
+            <option>详细</option>
+          </select>
+        </label>
+        <label>
+          <span>默认语气</span>
+          <select
+            aria-label="默认语气"
+            value={data.settings.style}
+            onChange={(e) =>
+              save({
+                ...data,
+                settings: { ...data.settings, style: e.target.value as Style },
+              })
+            }
+          >
+            <option value="自然亲切">自然</option>
+            <option value="温和鼓励">温和</option>
+            <option value="简洁专业">专业</option>
+          </select>
+        </label>
+        <label>
+          <span>少量表情</span>
+          <input
+            className="switch"
+            aria-label="少量表情"
+            type="checkbox"
+            checked={data.settings.emoji}
+            onChange={(e) =>
+              save({
+                ...data,
+                settings: { ...data.settings, emoji: e.target.checked },
+              })
+            }
+          />
+        </label>
+      </section>
+      <h2 className="section-label">AI 润色</h2>
+      <section className="surface settings-list">
+        <div className="setting-static">
+          <span>服务状态</span>
+          <span className="muted">默认未配置</span>
+        </div>
+        <p className="setting-help">基础文案可正常生成。</p>
+        <button className="setting-static" onClick={() => setShowAi(!showAi)}>
+          <span>配置说明</span>
+          <ChevronRight size={17} />
+        </button>
+        {showAi && (
+          <p className="setting-help">
+            由维护人员在服务端配置供应商、模型密钥与访问口令。模型密钥不得放入浏览器；审核页可通过“更多操作”尝试润色，失败时保留原文。
+          </p>
+        )}
+      </section>
+      <h2 className="section-label">数据与备份</h2>
+      <section className="surface settings-list">
+        <div className="setting-static">
+          <span>存储方式</span>
+          <span className="muted">本机保存</span>
+        </div>
+        <div className="setting-static">
+          <span>云端同步</span>
+          <span className="muted">未开启</span>
+        </div>
+        <p className="setting-help">
+          手机与电脑的数据不会自动同步。清理浏览器前请先导出备份。
+        </p>
+        <button className="setting-static blue" onClick={exportData}>
+          <Download size={18} />
+          <span>导出全部数据 JSON</span>
+          <ChevronRight size={17} />
+        </button>
+      </section>
+      <section className="surface danger-zone">
+        <button
+          onClick={() => {
+            if (
+              prompt("请输入“删除全部数据”以确认。建议先导出备份。") ===
+                "删除全部数据" &&
+              save({ ...data, students: [], feedbacks: {} })
+            )
+              notify("已删除全部本机数据");
+          }}
+        >
+          删除本机全部数据
+          <ChevronRight size={16} />
+        </button>
+        <small>删除前将再次确认</small>
+      </section>
+      <p className="footnote">晚托工作台 2.1</p>
+    </div>
+  );
+}

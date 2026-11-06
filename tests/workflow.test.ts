@@ -1,0 +1,7 @@
+import {it,expect} from 'vitest';
+import {blank,transition,initial,key,validData} from '../src/domain';
+import {changeRecord,makeDraft,restoreDraft,draftIsStale} from '../src/workflow';
+it('生成草稿后修改记录必须重新审核，旧文案保留',()=>{let f=makeDraft(blank('a','2026-11-06'),'真实草稿');expect(draftIsStale(f)).toBe(false);f=transition(f,'review');f=changeRecord(f,{...f.record,event:'新增实际事件'});expect(f.status).toBe('待审核');expect(f.text).toBe('真实草稿');expect(draftIsStale(f)).toBe(true);expect(()=>transition(f,'review')).toThrow('记录已更新')});
+it('重新生成可恢复上一版，不改变原始记录',()=>{let f=blank('a','2026-11-06');f.record.event='真实观察';f=makeDraft(f,'草稿一');f=makeDraft(f,'草稿二');const restored=restoreDraft(f);expect(restored.text).toBe('草稿一');expect(restored.record.event).toBe('真实观察');expect(restored.status).toBe('待审核');expect(restored.sentAt).toBeNull()});
+it('复制元数据不会触发发送状态，只有确认才写发送时间',()=>{let f=transition(makeDraft(blank('a','2026-11-06'),'审核文案'),'review');f={...f,copiedAt:new Date().toISOString()};expect(f.status).toBe('待发送');expect(f.sentAt).toBeNull();f=transition(f,'send');expect(f.sentAt).toBeTruthy();expect(f.date).toBe('2026-11-06')});
+it('旧数据保持可读，扩展元数据保存后可读，损坏类型拒绝',()=>{const d=initial();let f=blank(d.students[0].id,'2026-11-06');d.feedbacks[key(f.studentId,f.date)]=f;expect(validData(d)).toBe(true);f=makeDraft(f,'第一版');f=makeDraft(f,'第二版');d.feedbacks[key(f.studentId,f.date)]=f;expect(validData(d)).toBe(true);Object.assign(f,{generatedFrom:77});expect(validData(d)).toBe(false)});
