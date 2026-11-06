@@ -148,7 +148,7 @@ test("本机保存失败明确提示，删除单条反馈不影响其他学生",
   await expect(page.getByRole("alert")).toContainText("保存失败");
 });
 
-test("新增书写纪律和各科正确率可保存，换说法不改变记录或串到下位学生", async ({
+test("书写纪律及自定义内容可保存，换说法不改变记录或串到下位学生", async ({
   page,
 }) => {
   await page.goto("/");
@@ -159,10 +159,6 @@ test("新增书写纪律和各科正确率可保存，换说法不改变记录�
   await page
     .getByRole("button", { name: "课堂纪律：偶尔交谈", exact: true })
     .click();
-  await page.locator(".rate-details summary").click();
-  await page.getByLabel("语文正确率", { exact: true }).fill("90");
-  await page.getByLabel("数学正确率", { exact: true }).fill("100");
-  await page.getByLabel("英语正确率", { exact: true }).fill("0");
   await page.getByText("语文具体表现", { exact: true }).click();
   await page.getByRole("button", { name: "朗读较流利", exact: true }).click();
   await page.getByText("同伴相处", { exact: true }).click();
@@ -182,9 +178,6 @@ test("新增书写纪律和各科正确率可保存，换说法不改变记录�
   for (const phrase of [
     "书写基本工整",
     "偶尔会与同伴交谈",
-    "语文作业正确率为90%",
-    "数学作业正确率为100%",
-    "英语作业正确率为0%",
     "朗读",
     "主动邀请新同学一起阅读",
   ])
@@ -198,26 +191,10 @@ test("新增书写纪律和各科正确率可保存，换说法不改变记录�
   await page.getByRole("button", { name: "关闭录入", exact: true }).click();
   await page.reload();
   await page.getByRole("button", { name: "继续处理" }).first().click();
-  await page.locator(".rate-details summary").click();
-  await expect(page.getByLabel("语文正确率", { exact: true })).toHaveValue(
-    "90",
-  );
-  await expect(page.getByLabel("数学正确率", { exact: true })).toHaveValue(
-    "100",
-  );
-  await expect(page.getByLabel("英语正确率", { exact: true })).toHaveValue("0");
   await expect(
     page.getByRole("button", { name: "书写工整程度：基本工整", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
-  await page
-    .getByRole("button", { name: "清除英语正确率", exact: true })
-    .click();
-  await page.getByRole("button", { name: "生成基础反馈", exact: true }).click();
-  expect(
-    await page.getByRole("textbox", { name: "反馈文案" }).inputValue(),
-  ).not.toContain("英语作业正确率");
   await page.getByRole("button", { name: "下一位", exact: false }).click();
-  await expect(page.getByLabel("语文正确率", { exact: true })).toHaveValue("");
   await expect(
     page.getByRole("button", { name: "书写工整程度：未记录", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -256,6 +233,7 @@ test("升级后兼容旧记录，自定义可撤销，冲突学科选项不会�
               attitudes: ["配合老师"],
               improvements: ["书写规范"],
               event: "旧版真实记录保留",
+              accuracy: { math: 90 },
             },
             text: "旧版人工修改后的反馈",
             status: "待审核",
@@ -291,12 +269,23 @@ test("升级后兼容旧记录，自定义可撤销，冲突学科选项不会�
     .inputValue();
   expect(text).toContain("旧版真实记录保留");
   expect(text).not.toContain("数学计算");
+  expect(text).toContain("数学作业正确率为90%");
+  const legacy = await page.evaluate(
+    () =>
+      JSON.parse(localStorage.getItem("after-school-workbench-v2")!).feedbacks[
+        "legacy:2026-11-04"
+      ],
+  );
+  expect(legacy.record.accuracy.math).toBe(90);
 });
 
 test("分科检查与订正快捷记录、撤销、持久化和学生隔离", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "记录反馈" }).first().click();
-  await expect(page.locator(".rate-details")).not.toHaveAttribute("open", "");
+  await expect(page.locator(".rate-details")).toHaveCount(0);
+  await expect(
+    page.getByText("详细记录：具体百分比（选填）", { exact: true }),
+  ).toHaveCount(0);
   await expect(
     page.getByLabel("数学正确率", { exact: true }),
   ).not.toBeVisible();

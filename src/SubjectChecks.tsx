@@ -64,8 +64,7 @@ export function SubjectChecks({
   record: Observation;
   onChange: (record: Observation) => void;
 }) {
-  const [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState("");
   const update = (
     subject: SubjectId,
     field: keyof SubjectCheck,
@@ -81,9 +80,6 @@ export function SubjectChecks({
     );
     onChange(next);
   };
-  const rateCount = subjects.filter(
-    (s) => record.accuracy?.[s.id] != null,
-  ).length;
   return (
     <section className="subject-checks-section" aria-label="各科作业检查情况">
       <div className="notes-section-title">
@@ -143,75 +139,6 @@ export function SubjectChecks({
           {notice}
         </p>
       )}
-      <details className="rate-details">
-        <summary>
-          详细记录：具体百分比（选填）
-          {rateCount > 0 && <span>已记录 {rateCount} 科</span>}
-        </summary>
-        <p className="group-hint">
-          仅在确实统计过时填写。选择检查情况后，文案优先用文字描述，原百分比仍保留。
-        </p>
-        <div className="accuracy-grid">
-          {subjects.map((subject) => (
-            <div className="subject-rate" key={subject.id}>
-              <label htmlFor={`rate-${subject.id}`}>
-                {subject.name}
-                <span className="rate-input">
-                  <input
-                    id={`rate-${subject.id}`}
-                    aria-label={`${subject.name}正确率`}
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    max={100}
-                    step="any"
-                    placeholder="未核实"
-                    value={record.accuracy?.[subject.id] ?? ""}
-                    onChange={(e) => {
-                      const text = e.target.value,
-                        rate = text === "" ? null : Number(text);
-                      if (
-                        rate !== null &&
-                        (!Number.isFinite(rate) || rate < 0 || rate > 100)
-                      ) {
-                        setError("正确率应在0%到100%之间，未保存超出范围的值");
-                        return;
-                      }
-                      setError("");
-                      onChange({
-                        ...record,
-                        accuracy: { ...record.accuracy, [subject.id]: rate },
-                      });
-                    }}
-                  />
-                  <small>%</small>
-                </span>
-              </label>
-              {record.accuracy?.[subject.id] != null && (
-                <button
-                  type="button"
-                  className="clear-rate"
-                  aria-label={`清除${subject.name}正确率`}
-                  onClick={() => {
-                    setError("");
-                    onChange({
-                      ...record,
-                      accuracy: { ...record.accuracy, [subject.id]: null },
-                    });
-                  }}
-                >
-                  清除
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-        {error && (
-          <p role="alert" className="rate-error">
-            {error}
-          </p>
-        )}
-      </details>
     </section>
   );
 }
