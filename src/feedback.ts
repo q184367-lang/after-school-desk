@@ -1,0 +1,247 @@
+import type { Feedback, Style } from "./domain";
+import { subjects } from "./feedback-options";
+const sentences: Record<string, string> = {
+  积极主动: "学习时比较积极主动",
+  认真订正: "发现错题后能认真订正",
+  愿意提问: "遇到不明白的地方，愿意主动向老师提问",
+  配合老师: "学习过程中能够配合老师的安排",
+  主动开始作业: "能够主动开始写作业",
+  尝试独立完成: "愿意先自己尝试完成任务",
+  遇到难题愿意尝试: "碰到难题时也愿意试一试",
+  需要鼓励才动笔: "开始动笔前还需要一些鼓励",
+  遇到困难容易放弃: "遇到困难时容易停下来、放弃尝试",
+  主动帮助同伴: "有主动帮助同伴的表现",
+  朗读较流利: "语文朗读比较流利",
+  朗读容易漏字: "语文朗读时容易漏字",
+  背诵已完成: "语文背诵任务已经完成",
+  背诵仍需练习: "语文背诵还需要继续练习",
+  生字书写准确: "本次生字书写较准确",
+  生字易混淆: "本次练习中有生字容易混淆",
+  阅读理解需要引导: "做阅读理解时还需要一些引导",
+  能说出自己的想法: "表达时能够说出自己的想法",
+  计算较准确: "数学计算比较准确",
+  计算仍有错漏: "数学计算中仍有错漏",
+  应用题能独立完成: "数学应用题能够独立完成",
+  应用题需要引导: "做数学应用题时还需要引导",
+  列式思路清楚: "数学列式的思路比较清楚",
+  审题容易漏条件: "数学审题时容易遗漏条件",
+  能讲解解题过程: "能够讲解数学题的解题过程",
+  单位或答句易遗漏: "数学作业中容易遗漏单位或答句",
+  单词认读较熟练: "英语单词认读比较熟练",
+  单词认读需巩固: "英语单词认读还需要巩固",
+  单词听写准确: "本次英语单词听写准确",
+  单词听写需巩固: "英语单词听写还需要巩固",
+  课文朗读较流利: "英语课文朗读比较流利",
+  发音需要纠正: "英语练习中有发音需要纠正",
+  英语背诵已完成: "英语背诵任务已经完成",
+  英语背诵仍需练习: "英语背诵还需要继续练习",
+  主动检查作业: "写完后能够主动检查作业",
+  需要提醒才检查: "写完作业后还需要提醒才会检查",
+  能按计划推进: "能够按计划推进学习任务",
+  开始作业较慢: "开始写作业的速度偏慢",
+  容易边写边玩: "写作业时容易边写边玩",
+  错题已订正: "本次记录的错题已经订正",
+  错题尚未订正: "本次记录的错题还没有完成订正",
+  能自主整理学习用品: "能够自己整理学习用品",
+  主动整理书包: "能够主动整理书包",
+  整理书包需提醒: "整理书包时还需要提醒",
+  按要求洗手: "能够按要求洗手",
+  用餐有序: "用餐时比较有秩序",
+  用餐较慢: "本次用餐速度偏慢",
+  主动收拾桌面: "能够主动收拾桌面",
+  个人物品易遗忘: "本次有遗忘个人物品的情况",
+  能按时准备离开: "能够按时做好离开的准备",
+  与同伴友好相处: "能够与同伴友好相处",
+  能轮流分享: "与同伴相处时能够轮流和分享",
+  愿意听取同伴意见: "愿意听取同伴的意见",
+  合作时需要引导: "与同伴合作时还需要引导",
+  与同伴发生争执: "本次与同伴发生了争执",
+  能主动表达需求: "能够主动表达自己的需求",
+};
+const advice: Record<string, string> = {
+  书写规范: "留意字的大小和排列",
+  检查习惯: "做完后留一点时间自己检查",
+  时间安排: "把任务分成小段，按顺序完成",
+  独立思考: "遇到问题先试着自己想一想",
+  审题习惯: "动笔前把题目要求读完整",
+  计算准确: "算完后再核对一次结果",
+  朗读习惯: "每天留一点时间开口朗读",
+  背诵巩固: "把背诵任务分成小段反复巩固",
+  错题回顾: "回头再做一遍当天的错题",
+  握笔姿势: "留意握笔姿势",
+  课堂规则: "继续练习遵守课堂规则",
+  整理物品: "离开前检查并整理好自己的物品",
+};
+const handwriting: Record<string, string> = {
+  工整清晰: "书写工整清晰",
+  基本工整: "书写基本工整",
+  字迹潦草: "本次书写的字迹比较潦草",
+  卷面需整理: "作业卷面还需要整理",
+};
+const discipline: Record<string, string> = {
+  遵守纪律: "课堂上能够遵守纪律",
+  偶尔交谈: "课堂中偶尔会与同伴交谈",
+  多次提醒: "遵守课堂纪律方面需要多次提醒",
+  影响同伴: "课堂中有影响同伴学习的情况",
+};
+const punctuate = (value: string) =>
+  /[。！？!?]$/.test(value.trim()) ? value.trim() : `${value.trim()}。`;
+const join = (values: string[]) =>
+  values.filter(Boolean).map(punctuate).join("");
+export function createFeedback(
+  name: string,
+  f: Feedback,
+  style: Style,
+  emoji: boolean,
+  variant = 0,
+) {
+  const r = f.record,
+    v = ((variant % 3) + 3) % 3,
+    professional = style === "简洁专业";
+  const hw: Record<string, string[]> = {
+    全部完成: ["作业已经全部完成", "本次作业已全部完成", "这次的作业都已完成"],
+    基本完成: [
+      "作业已基本完成",
+      "本次作业大部分已完成",
+      "这次的作业基本完成了",
+    ],
+    部分未完成: [
+      "还有部分作业没有完成",
+      "本次作业有部分尚未完成",
+      "这次还有一些作业未完成",
+    ],
+    未核实: [
+      "作业完成情况尚未核实",
+      "目前尚未核实作业是否完成",
+      "作业完成情况尚未核实",
+    ],
+  };
+  const focus: Record<string, string[]> = {
+    专注: [
+      "写作业时比较专注",
+      "学习过程中注意力比较集中",
+      "做学习任务时比较专注",
+    ],
+    偶尔分心: ["过程中偶尔会分心", "学习时有时会分心", "完成任务时偶尔会走神"],
+    多次提醒: [
+      "学习过程中需要多次提醒保持专注",
+      "专注学习方面还需要多次提醒",
+      "完成任务时需要多次提醒保持注意力",
+    ],
+  };
+  const quality: Record<string, string> = {
+    较好: "已查看的作业质量较好",
+    一般: "已查看的作业质量一般",
+    需订正: "已查看的作业中还有内容需要订正",
+  };
+  const core = professional
+    ? [
+        `作业：${r.homework === "未核实" ? "完成情况尚未核实" : r.homework}`,
+        r.quality !== "未记录" ? `质量：${r.quality}` : "",
+        r.focus !== "未记录" ? `专注：${r.focus}` : "",
+        r.handwriting && r.handwriting !== "未记录"
+          ? `书写：${r.handwriting}`
+          : "",
+        r.discipline && r.discipline !== "未记录"
+          ? `纪律：${r.discipline}`
+          : "",
+      ]
+    : [
+        hw[r.homework]?.[v] || "",
+        quality[r.quality] || "",
+        focus[r.focus]?.[v] || "",
+        handwriting[r.handwriting || ""] || "",
+        discipline[r.discipline || ""] || "",
+      ];
+  if (style === "温和鼓励") {
+    const gentleHomework: Record<string, string> = {
+      全部完成: "作业已经全部完成，这一点值得肯定",
+      基本完成: "作业已经基本完成，余下部分可以接着安排",
+      部分未完成: "还有部分作业未完成，可以分成小段继续做",
+      未核实: "作业完成情况尚未核实",
+    };
+    core[0] = gentleHomework[r.homework] || core[0];
+    const gentle: Record<string, string> = {
+      已查看的作业质量一般: "已查看的作业质量一般，细节可以慢慢完善",
+      已查看的作业中还有内容需要订正:
+        "已查看的作业里还有需要订正的地方，可以一步步改好",
+      本次书写的字迹比较潦草: "本次字迹不够清晰，可以试着放慢一点、把字写清楚",
+      作业卷面还需要整理: "卷面还需要整理，可以从保持每一行整齐开始",
+      课堂中有影响同伴学习的情况:
+        "课堂中有影响同伴学习的情况，后续可以继续练习课堂规则",
+    };
+    for (let i = 1; i < core.length; i++) core[i] = gentle[core[i]] || core[i];
+  }
+  const rates = subjects.flatMap((s) => {
+    const rate = r.accuracy?.[s.id];
+    return typeof rate === "number" &&
+      Number.isFinite(rate) &&
+      rate >= 0 &&
+      rate <= 100
+      ? [`${s.name}作业正确率为${rate}%`]
+      : [];
+  });
+  const details = r.details || {};
+  const academic = ["chinese", "math", "english"].flatMap((group) =>
+    (details[group] || []).map((item) => sentences[item] || item),
+  );
+  const observed = [
+    ...(r.attitudes || []),
+    ...(details.habits || []),
+    ...(details.routine || []),
+    ...(details.social || []),
+  ].map((item) => sentences[item] || item);
+  const recommendations = r.improvements.map(
+    (item) => advice[item] || `关注${item}`,
+  );
+  const family = details.family || [];
+  const event = r.event.trim();
+  const paragraphs = professional
+    ? [
+        `${name}｜${f.date} 晚托反馈`,
+        join(core),
+        event ? `具体记录：${punctuate(event)}` : "",
+        join([...rates, ...academic]),
+        join(observed),
+        recommendations.length
+          ? `后续建议：${recommendations.join("；")}。`
+          : "",
+        family.length ? `家校配合建议：${family.join("；")}。` : "",
+      ]
+    : [
+        [
+          `${name}家长您好！`,
+          `${name}家长您好，和您说说孩子这次的晚托情况。`,
+          `${name}家长您好，以下是孩子这次在晚托的记录。`,
+        ][v],
+        event ? punctuate(event) : "",
+        join(core),
+        join([...rates, ...academic]),
+        join(observed),
+        recommendations.length
+          ? `接下来可以试着${recommendations.join("，也可以")}。`
+          : "",
+        family.length ? `在家也可以配合${family.join("、")}。` : "",
+        style === "温和鼓励" && (recommendations.length || family.length)
+          ? "这些习惯可以一点点练习，不必急于一次做好。"
+          : "",
+        `反馈日期：${f.date}`,
+      ];
+  return paragraphs.filter(Boolean).join("\n\n") + (emoji ? " 🌱" : "");
+}
+export function compactFeedback(text: string) {
+  return text
+    .split("\n")
+    .filter(
+      (line) =>
+        !/^.+家长您好[！!]?$/.test(line.trim()) &&
+        !/^.+家长您好，(?:和您说说孩子这次的晚托情况|以下是孩子这次在晚托的记录)。$/.test(
+          line.trim(),
+        ) &&
+        line.trim() !== "这些习惯可以一点点练习，不必急于一次做好。" &&
+        line.trim() !== "感谢您的配合与支持！",
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}

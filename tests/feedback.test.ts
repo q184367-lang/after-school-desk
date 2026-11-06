@@ -1,0 +1,141 @@
+import { describe, it, expect } from "vitest";
+import { blank, initial, key, template, validData } from "../src/domain";
+describe("更自然且内容充分的反馈", () => {
+  it("将快捷标签写成完整句子，不再堆砌评价标签", () => {
+    const f = blank("a", "2026-11-04");
+    f.record.homework = "全部完成";
+    f.record.focus = "偶尔分心";
+    f.record.attitudes = ["愿意提问"];
+    const text = template("虚拟同学", f, "自然亲切", false);
+    expect(text).toContain("作业已经全部完成");
+    expect(text).toContain("过程中偶尔会分心");
+    expect(text).toContain("遇到不明白的地方");
+    expect(text).not.toContain("学习表现：");
+    expect(text).not.toContain("；");
+    expect(text).not.toContain("提醒后");
+  });
+  it("具体事件单独成段，支持学科与生活记录和家校建议", () => {
+    const f = blank("a", "2026-11-04");
+    Object.assign(f.record, {
+      homework: "全部完成",
+      event: "数学第3题仍需订正",
+      details: {
+        chinese: ["朗读较流利"],
+        math: ["应用题需要引导"],
+        routine: ["主动整理书包"],
+        family: ["检查作业是否带齐"],
+      },
+    });
+    const text = template("虚拟同学", f, "自然亲切", false);
+    expect(text).toContain("数学第3题仍需订正");
+    expect(text).toContain("朗读");
+    expect(text).toContain("应用题");
+    expect(text).toContain("整理书包");
+    expect(text).toContain("作业是否带齐");
+    expect(text.indexOf("数学第3题仍需订正")).toBeLessThan(
+      text.indexOf("作业已经"),
+    );
+    expect(text).not.toContain("英语");
+  });
+  it("三种风格改变正文，换个说法保留全部观察", () => {
+    const f = blank("a", "2026-11-04");
+    f.record.homework = "全部完成";
+    f.record.focus = "专注";
+    f.record.event = "口算第二页仍有两题需订正";
+    const a = template("虚拟同学", f, "自然亲切", false, 0);
+    const b = template("虚拟同学", f, "自然亲切", false, 1);
+    const c = template("虚拟同学", f, "简洁专业", false);
+    expect(a).not.toBe(b);
+    expect(c).toContain("作业：全部完成");
+    for (const text of [a, b, c, template("虚拟同学", f, "温和鼓励", false)]) {
+      expect(text).toContain(f.record.event);
+      expect(text).toContain("2026-11-04");
+    }
+  });
+  it("自定义内容原样保留，不在没有正向观察时添加赞美", () => {
+    const f = blank("a", "2026-11-04");
+    f.record.attitudes = ["今天有主动借阅绘本"];
+    f.record.improvements = ["握笔姿势"];
+    const before = JSON.stringify(f.record);
+    const text = template("虚拟同学", f, "温和鼓励", false);
+    expect(text).toContain("今天有主动借阅绘本");
+    expect(text).toContain("握笔姿势");
+    expect(text).not.toContain("取得进步");
+    expect(JSON.stringify(f.record)).toBe(before);
+  });
+  it("旧数据和新增记录均可读取，损坏新增字段会被拒绝", () => {
+    const d = initial();
+    const f = blank(d.students[0].id, "2026-11-04");
+    delete (f.record as any).details;
+    d.feedbacks[key(f.studentId, f.date)] = f;
+    expect(validData(d)).toBe(true);
+    (f.record as any).details = { math: ["应用题需要引导"] };
+    expect(validData(d)).toBe(true);
+    (f.record as any).details = { math: "不应是字符串" };
+    expect(validData(d)).toBe(false);
+  });
+  it("一份空记录不会出现未选学科、生活习惯或表现进步", () => {
+    const f = blank("a", "2026-11-04");
+    for (const style of ["自然亲切", "简洁专业", "温和鼓励"] as const) {
+      const text = template("虚拟同学", f, style, false);
+      expect(text).toContain("尚未核实");
+      for (const fact of [
+        "数学",
+        "语文",
+        "英语",
+        "书包",
+        "积极主动",
+        "取得进步",
+        "值得肯定",
+      ])
+        expect(text).not.toContain(fact);
+    }
+  });
+});
+
+it("分别表达书写、纪律及各科正确率，0% 也要保留", () => {
+  const f = blank("a", "2026-11-04");
+  Object.assign(f.record, {
+    handwriting: "基本工整",
+    discipline: "偶尔交谈",
+    accuracy: { chinese: 90, math: 100, english: 0 },
+  });
+  const text = template("虚拟同学", f, "自然亲切", false);
+  expect(text).toContain("书写基本工整");
+  expect(text).toContain("偶尔会与同伴交谈");
+  expect(text).toContain("语文作业正确率为90%");
+  expect(text).toContain("数学作业正确率为100%");
+  expect(text).toContain("英语作业正确率为0%");
+  expect(text).not.toContain("全部掌握");
+});
+it("拒绝超出范围或损坏的正确率，接受未填的科目", () => {
+  const d = initial();
+  const f = blank(d.students[0].id, "2026-11-04");
+  d.feedbacks[key(f.studentId, f.date)] = f;
+  Object.assign(f.record, { accuracy: { chinese: 90, math: null } });
+  expect(validData(d)).toBe(true);
+  Object.assign(f.record, { accuracy: { chinese: 101 } });
+  expect(validData(d)).toBe(false);
+  Object.assign(f.record, { accuracy: { english: -1 } });
+  expect(validData(d)).toBe(false);
+});
+
+import { compactFeedback } from "../src/feedback";
+it("精简文案不能删除与问候写在同一行的事实", () => {
+  expect(
+    compactFeedback(
+      "虚拟同学家长您好，数学第3题仍需订正。\n\n反馈日期：2026-11-04",
+    ),
+  ).toContain("数学第3题仍需订正");
+  expect(compactFeedback("虚拟同学家长您好！\n\n数学第3题仍需订正。")).toBe(
+    "数学第3题仍需订正。",
+  );
+});
+it("温和鼓励在正文表达不同，不只是改问候", () => {
+  const f = blank("a", "2026-11-04");
+  f.record.homework = "全部完成";
+  const warm = template("虚拟同学", f, "温和鼓励", false),
+    natural = template("虚拟同学", f, "自然亲切", false);
+  expect(warm).toContain("作业已经全部完成，这一点值得肯定");
+  expect(natural).not.toContain("这一点值得肯定");
+});

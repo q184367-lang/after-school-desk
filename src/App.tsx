@@ -1,3 +1,6 @@
+import { QuickNotes } from "./QuickNotes";
+import { handwritingOptions, disciplineOptions } from "./feedback-options";
+import { compactFeedback } from "./feedback";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard,
@@ -212,7 +215,16 @@ export default function App() {
   };
   const generate = () => {
     if (f && student)
-      edit({ text: template(student.name, f, style, data.settings.emoji) });
+      edit({
+        text: template(
+          student.name,
+          f,
+          style,
+          data.settings.emoji,
+          f.generationCount || 0,
+        ),
+        generationCount: (f.generationCount || 0) + 1,
+      });
   };
   const polish = async () => {
     if (!f || !student) return;
@@ -865,6 +877,16 @@ export default function App() {
                         label: "专注情况",
                         values: ["专注", "偶尔分心", "多次提醒", "未记录"],
                       },
+                      {
+                        field: "handwriting",
+                        label: "书写工整程度",
+                        values: handwritingOptions,
+                      },
+                      {
+                        field: "discipline",
+                        label: "课堂纪律",
+                        values: disciplineOptions,
+                      },
                     ] as const
                   ).map((group) => (
                     <div className="choice-group" key={group.field}>
@@ -873,9 +895,18 @@ export default function App() {
                         {group.values.map((v) => (
                           <button
                             type="button"
+                            aria-pressed={
+                              (f.record[group.field] || "未记录") === v
+                            }
+                            aria-label={
+                              group.field === "handwriting" ||
+                              group.field === "discipline"
+                                ? `${group.label}：${v}`
+                                : undefined
+                            }
                             key={v}
                             className={
-                              f.record[group.field] === v
+                              (f.record[group.field] || "未记录") === v
                                 ? "choice chosen"
                                 : "choice"
                             }
@@ -884,7 +915,7 @@ export default function App() {
                                 record: {
                                   ...f.record,
                                   [group.field]:
-                                    f.record[group.field] === v
+                                    (f.record[group.field] || "未记录") === v
                                       ? group.field === "homework"
                                         ? "未核实"
                                         : "未记录"
@@ -893,68 +924,20 @@ export default function App() {
                               })
                             }
                           >
-                            {f.record[group.field] === v && <Check size={13} />}{" "}
+                            {(f.record[group.field] || "未记录") === v && (
+                              <Check size={13} />
+                            )}{" "}
                             {v}
                           </button>
                         ))}
                       </div>
                     </div>
                   ))}
-                  {(
-                    [
-                      {
-                        field: "attitudes",
-                        label: "学习态度",
-                        values: [
-                          "积极主动",
-                          "认真订正",
-                          "愿意提问",
-                          "配合老师",
-                        ],
-                      },
-                      {
-                        field: "improvements",
-                        label: "需要关注",
-                        values: [
-                          "书写规范",
-                          "检查习惯",
-                          "时间安排",
-                          "独立思考",
-                        ],
-                      },
-                    ] as const
-                  ).map((g) => (
-                    <div className="choice-group" key={g.field}>
-                      <label>
-                        {g.label}
-                        <small>可多选</small>
-                      </label>
-                      <div className="choices">
-                        {g.values.map((v) => (
-                          <button
-                            className={
-                              f.record[g.field].includes(v)
-                                ? "choice chosen"
-                                : "choice"
-                            }
-                            key={v}
-                            onClick={() =>
-                              edit({
-                                record: {
-                                  ...f.record,
-                                  [g.field]: f.record[g.field].includes(v)
-                                    ? f.record[g.field].filter((x) => x !== v)
-                                    : [...f.record[g.field], v],
-                                },
-                              })
-                            }
-                          >
-                            {v}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+                  <QuickNotes
+                    key={`${student.id}:${f.date}`}
+                    record={f.record}
+                    onChange={(record) => edit({ record })}
+                  />
                   <label className="field">
                     具体事件 <small>只写真实观察到的情况</small>
                     <textarea
@@ -972,6 +955,9 @@ export default function App() {
                     <span className="step">2</span>生成与审核{" "}
                     <small>文案可以直接修改</small>
                   </h3>
+                  <p className="generation-hint">
+                    根据本次选择组织成句，具体事件优先；未填内容不评价。
+                  </p>
                   <div className="generation-tools">
                     <select
                       aria-label="文案风格"
@@ -999,15 +985,7 @@ export default function App() {
                       disabled={!f.text}
                       onClick={() =>
                         edit({
-                          text: f.text
-                            .split("\n")
-                            .filter(
-                              (s) =>
-                                !s.includes("感谢您的配合") &&
-                                !s.includes("我们一起陪伴"),
-                            )
-                            .join("\n")
-                            .trim(),
+                          text: compactFeedback(f.text),
                         })
                       }
                     >
@@ -1026,6 +1004,7 @@ export default function App() {
                       重新排版
                     </button>
                     <button onClick={generate}>按所选语气重生成</button>
+                    <button onClick={generate}>换个说法</button>
                     <button onClick={polish}>
                       <Sparkles size={13} />
                       {busy ? "润色中…" : "AI 润色"}

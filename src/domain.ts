@@ -1,3 +1,5 @@
+import { createFeedback } from "./feedback";
+import { handwritingOptions, disciplineOptions } from "./feedback-options";
 export type Status = "未记录" | "待审核" | "待发送" | "已发送";
 export type Style = "自然亲切" | "简洁专业" | "温和鼓励";
 export interface Student {
@@ -8,6 +10,10 @@ export interface Student {
   createdAt: string;
 }
 export interface Observation {
+  handwriting?: string;
+  discipline?: string;
+  accuracy?: Partial<Record<"chinese" | "math" | "english", number | null>>;
+  details?: Record<string, string[]>;
   homework: string;
   quality: string;
   focus: string;
@@ -23,6 +29,7 @@ export interface Feedback {
   status: Status;
   sentAt: string | null;
   updatedAt: string;
+  generationCount?: number;
 }
 export interface Data {
   version: 1;
@@ -77,23 +84,9 @@ export function template(
   f: Feedback,
   style: Style,
   emoji: boolean,
+  variant = 0,
 ) {
-  const r = f.record;
-  const facts = [
-    r.homework !== "未核实" ? `作业${r.homework}` : "作业完成情况尚未核实",
-    r.quality !== "未记录" ? `作业质量${r.quality}` : "",
-    r.focus !== "未记录" ? `学习时${r.focus}` : "",
-    r.attitudes.length ? `学习表现：${r.attitudes.join("、")}` : "",
-    r.improvements.length ? `后续需要关注：${r.improvements.join("、")}` : "",
-    r.event.trim(),
-  ].filter(Boolean);
-  const intro =
-    style === "简洁专业"
-      ? `${name} ${f.date} 学习反馈：`
-      : style === "温和鼓励"
-        ? `${name}家长您好，和您分享孩子${f.date}的学习记录：`
-        : `${name}家长您好，这是孩子${f.date}的晚托情况：`;
-  return `${intro}\n\n${facts.join("；")}。${style === "温和鼓励" ? "\n我们一起陪伴孩子慢慢进步。" : style === "自然亲切" ? "\n感谢您的配合与支持！" : ""}${emoji ? " 🌱" : ""}`;
+  return createFeedback(name, f, style, emoji, variant);
 }
 export function transition(
   f: Feedback,
@@ -170,6 +163,58 @@ export function validData(d: unknown): d is Data {
       !r.attitudes.every((x) => typeof x === "string") ||
       !Array.isArray(r.improvements) ||
       !r.improvements.every((x) => typeof x === "string")
+    )
+      return false;
+    if (
+      r.handwriting !== undefined &&
+      !handwritingOptions.includes(r.handwriting)
+    )
+      return false;
+    if (r.discipline !== undefined && !disciplineOptions.includes(r.discipline))
+      return false;
+    if (r.accuracy !== undefined) {
+      if (
+        !r.accuracy ||
+        Array.isArray(r.accuracy) ||
+        typeof r.accuracy !== "object"
+      )
+        return false;
+      for (const [subject, rate] of Object.entries(r.accuracy)) {
+        if (
+          !["chinese", "math", "english"].includes(subject) ||
+          (rate !== null &&
+            (typeof rate !== "number" ||
+              !Number.isFinite(rate) ||
+              rate < 0 ||
+              rate > 100))
+        )
+          return false;
+      }
+    }
+    if (
+      r.details !== undefined &&
+      (!r.details ||
+        Array.isArray(r.details) ||
+        typeof r.details !== "object" ||
+        !Object.entries(r.details).every(
+          ([group, items]) =>
+            [
+              "chinese",
+              "math",
+              "english",
+              "habits",
+              "routine",
+              "social",
+              "family",
+            ].includes(group) &&
+            Array.isArray(items) &&
+            items.every((item) => typeof item === "string"),
+        ))
+    )
+      return false;
+    if (
+      f.generationCount !== undefined &&
+      (!Number.isSafeInteger(f.generationCount) || f.generationCount < 0)
     )
       return false;
     if (
