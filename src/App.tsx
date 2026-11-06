@@ -16,6 +16,7 @@ import {
   type Feedback,
   readData,
   validData,
+  transition,
   initial,
   key,
   STORAGE,
@@ -65,7 +66,8 @@ export default function App() {
       date: string;
       stage: Stage;
     } | null>(null),
-    [toast, setToast] = useState("");
+    [toast, setToast] = useState(""),
+    [lastSent, setLastSent] = useState<Feedback | null>(null);
   const latest = useRef(data),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     snapshot = useRef(startup.raw),
@@ -206,6 +208,7 @@ export default function App() {
         save,
         put,
         markCopied,
+        rememberSent: setLastSent,
         notify,
         error,
         exportData,
@@ -274,6 +277,35 @@ export default function App() {
               <button onClick={exportData}>导出备份</button>
             </div>
           )}
+          {lastSent &&
+            data.feedbacks[key(lastSent.studentId, lastSent.date)]?.status ===
+              "已发送" && (
+              <div className="global-send-undo success-inline">
+                <Check size={16} />
+                已标记{" "}
+                {
+                  data.students.find((s) => s.id === lastSent.studentId)?.name
+                }{" "}
+                已发送
+                <button
+                  onClick={() => {
+                    const current =
+                      latest.current.feedbacks[
+                        key(lastSent.studentId, lastSent.date)
+                      ];
+                    if (
+                      current?.status === "已发送" &&
+                      put(transition(current, "undo"))
+                    ) {
+                      setLastSent(null);
+                      notify("已撤销上次发送标记");
+                    }
+                  }}
+                >
+                  撤销上次标记
+                </button>
+              </div>
+            )}
           <main>
             {page === "editor" && selection ? (
               <Editor

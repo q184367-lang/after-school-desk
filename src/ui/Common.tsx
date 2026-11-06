@@ -51,7 +51,7 @@ export function Badge({ status }: { status: Status }) {
   return (
     <span className={`badge badge-${status}`}>
       <Icon size={13} />
-      {status}
+      {status === "待审核" ? "待处理" : status}
     </span>
   );
 }

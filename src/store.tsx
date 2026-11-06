@@ -12,6 +12,7 @@ export interface Workbench {
   open: (id: string, date?: string, stage?: Stage) => void;
   save: (data: Data) => boolean;
   put: (feedback: Feedback) => boolean;
+  rememberSent: (feedback: Feedback) => void;
   markCopied: (id: string, date: string, text: string) => boolean;
   notify: (text: string) => void;
   error: string;

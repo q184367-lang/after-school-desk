@@ -1,4 +1,4 @@
-import type { Feedback, Observation } from "./domain";
+import { transition, type Feedback, type Observation } from "./domain";
 export const draftIsStale = (f: Feedback) =>
   !!f.text &&
   f.generatedFrom !== undefined &&
@@ -48,4 +48,14 @@ export function restoreDraft(f: Feedback): Feedback {
     sentAt: null,
     updatedAt: new Date().toISOString(),
   };
+}
+
+export function readyDraft(f: Feedback, text: string): Feedback {
+  return { ...makeDraft(f, text), status: "待发送" };
+}
+export function confirmFeedbackSent(f: Feedback): Feedback {
+  if (!f.text.trim()) throw Error("请先生成或填写文案");
+  if (draftIsStale(f)) throw Error("记录已更新，请更新文案后再发送");
+  const ready = f.status === "待审核" ? transition(f, "review") : f;
+  return transition(ready, "send");
 }

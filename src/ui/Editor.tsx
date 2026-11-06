@@ -33,6 +33,8 @@ import { QuickNotes } from "../QuickNotes";
 import {
   changeRecord,
   makeDraft,
+  readyDraft,
+  confirmFeedbackSent,
   restoreDraft,
   draftIsStale,
 } from "../workflow";
@@ -47,6 +49,7 @@ export function Editor({
     data,
     put,
     markCopied,
+    rememberSent,
     save,
     open,
     navigate,
@@ -58,17 +61,17 @@ export function Editor({
     f =
       data.feedbacks[key(selection.id, selection.date)] ||
       blank(selection.id, selection.date);
-  const [stage, setStage] = useState<Stage>(selection.stage),
+  const [stage, setStage] = useState<Stage>(
+      selection.stage === "record" ? "record" : "review",
+    ),
     [style, setStyle] = useState<Style>(data.settings.style),
     [length, setLength] = useState(data.settings.length || "简短"),
-    [verified, setVerified] = useState(false),
     [busy, setBusy] = useState(false),
     [token, setToken] = useState("");
   const latest = useRef(f),
     request = useRef<AbortController | null>(null);
   latest.current = f;
   useEffect(() => () => request.current?.abort(), []);
-  useEffect(() => setVerified(false), [f.text, f.updatedAt]);
   if (!student)
     return (
       <div className="page">
@@ -107,12 +110,11 @@ export function Editor({
         );
       if (
         put({
-          ...makeDraft(f, text),
+          ...readyDraft(f, text),
           generationCount: (f.generationCount || 0) + 1,
         })
       ) {
         setStage("review");
-        setVerified(false);
         window.scrollTo(0, 0);
       }
     } catch (e) {
@@ -133,34 +135,41 @@ export function Editor({
             }
           : undefined),
       generatedFrom: manual ? JSON.stringify(f.record) : f.generatedFrom,
-      status: "待审核",
+      status: "待发送",
       sentAt: null,
       copiedAt: null,
     });
   };
-  const doTransition = (action: "review" | "send" | "undo") => {
+  const markAndNext = () => {
     try {
-      if (action === "review" && f.status === "待发送" && !stale) {
-        setStage("send");
-        return;
-      }
-      if (put(transition(f, action))) {
-        setStage("send");
-        setVerified(false);
-        notify(
-          action === "review"
-            ? "审核通过，等待实际发送"
-            : action === "send"
-              ? "已确认发送，并记录实际发送时间"
-              : "已撤销发送确认",
+      const sent = confirmFeedbackSent(f);
+      if (!put(sent)) return;
+      rememberSent(sent);
+      const next = roster
+        .slice(index + 1)
+        .find(
+          (s) => data.feedbacks[key(s.id, selection.date)]?.status !== "已发送",
         );
-      }
+      if (next) open(next.id, selection.date, "record");
+      else navigate("today");
+      notify("已标记发送，并保存实际发送时间");
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+  const undo = () => {
+    try {
+      if (put(transition(f, "undo"))) notify("已撤销发送确认");
     } catch (e) {
       notify(String(e));
     }
   };
   const copy = async () => {
     try {
+      if (stale || !f.text.trim()) {
+        notify("请先更新文案后再复制");
+        return;
+      }
       await navigator.clipboard.writeText(f.text);
       if (markCopied(f.studentId, f.date, f.text))
         notify("已复制，请实际发送给家长后再确认");
@@ -198,7 +207,7 @@ export function Editor({
         notify("记录已更新，已丢弃本次 AI 结果");
         return;
       }
-      if (put(makeDraft(f, result.text))) notify("润色已生成，请重新核对事实");
+      if (put(readyDraft(f, result.text))) notify("润色已生成，请重新核对事实");
     } catch {
       if (!controller.signal.aborted || request.current === controller)
         notify("AI 暂不可用，已保留原文，基础反馈仍可使用");
@@ -238,18 +247,14 @@ export function Editor({
         <div className="steps">
           {(
             [
-              { id: "record", label: "记录" },
-              { id: "review", label: "审核" },
-              { id: "send", label: "发送" },
+              { id: "record", label: "填写信息" },
+              { id: "review", label: "复制与发送" },
             ] as const
           ).map((step, i) => (
             <button
               className={stage === step.id ? "current" : ""}
               key={step.id}
-              disabled={
-                busy ||
-                (step.id === "send" && !["待发送", "已发送"].includes(f.status))
-              }
+              disabled={busy}
               onClick={() => setStage(step.id)}
             >
               {step.label}
@@ -270,7 +275,7 @@ export function Editor({
         <div className="success-inline">
           <Check size={16} />
           已发送 · {timeLabel(f.sentAt)}
-          <button onClick={() => doTransition("undo")}>撤销发送确认</button>
+          <button onClick={undo}>撤销发送确认</button>
         </div>
       )}
       {stage === "record" && (
@@ -466,7 +471,7 @@ export function Editor({
               disabled={locked || busy || readOnly}
               onClick={generate}
             >
-              生成草稿，进入审核
+              生成反馈，去复制
             </button>
             <p>生成不代表已发送</p>
           </div>
@@ -476,7 +481,7 @@ export function Editor({
         <>
           <section className="surface review-panel">
             <div className="section-heading">
-              <h2>反馈草稿</h2>
+              <h2>{locked ? "发送记录" : "复制与发送"}</h2>
               <span>可直接编辑</span>
             </div>
             <fieldset disabled={locked || busy || readOnly}>
@@ -509,7 +514,7 @@ export function Editor({
               </div>
               {stale && (
                 <div className="stale-warning" role="alert">
-                  记录已更新，当前草稿可能过期。请更新草稿，或人工修改文案后再审核。
+                  记录已更新，当前草稿可能过期。请更新草稿或人工修改文案，再复制发送。
                 </div>
               )}
               <textarea
@@ -528,8 +533,20 @@ export function Editor({
                   disabled={!f.previousDraft}
                   onClick={() => {
                     try {
-                      if (put(restoreDraft(f)))
-                        notify("已恢复上一版，请重新审核");
+                      if (
+                        put(
+                          (() => {
+                            const restored = restoreDraft(f);
+                            return {
+                              ...restored,
+                              status: draftIsStale(restored)
+                                ? "待审核"
+                                : "待发送",
+                            } as Feedback;
+                          })(),
+                        )
+                      )
+                        notify("已恢复上一版，请核对后复制");
                     } catch (e) {
                       notify(String(e));
                     }
@@ -605,101 +622,46 @@ export function Editor({
               </fieldset>
             </details>
           </section>
-          <label className="verify-label">
-            <input
-              type="checkbox"
-              aria-label="我已核对事实与待完成事项"
-              disabled={locked || stale || busy}
-              checked={verified}
-              onChange={(e) => setVerified(e.target.checked)}
-            />
-            我已核对事实与待完成事项
-          </label>
-          <p className="editor-caption">本次审核不会标记为已发送。</p>
-          <div className="sticky-action">
-            <button
-              className="primary wide"
-              disabled={
-                !verified ||
-                !f.text.trim() ||
-                stale ||
-                locked ||
-                busy ||
-                readOnly
-              }
-              onClick={() => doTransition("review")}
-            >
-              审核通过，进入待发
-            </button>
-            <button
-              className="text-button centered"
-              disabled={busy}
-              onClick={() => setStage("record")}
-            >
-              返回修改记录
-            </button>
-          </div>
-        </>
-      )}
-      {stage === "send" && (
-        <>
-          <section className="surface message-panel">
-            <div className="section-heading">
-              <h2>{locked ? "发送记录" : "待发送反馈"}</h2>
-              <span>{locked ? "已发送" : "已审核"}</span>
+          {locked ? (
+            <div className="metadata-row">
+              <span>实际发送时间</span>
+              <span>{timeLabel(f.sentAt)}</span>
             </div>
-            <p className="muted">反馈日期 {f.date}</p>
-            <div className="message-content" tabIndex={0}>
-              {f.text || "尚无反馈文案"}
+          ) : (
+            <div className="copy-state">
+              {f.copiedAt
+                ? "已复制 · 尚未确认发送"
+                : "核对文案后复制，实际发送后再标记。"}
             </div>
-            {locked ? (
-              <div className="metadata-row">
-                <span>实际发送时间</span>
-                <span>{timeLabel(f.sentAt)}</span>
-              </div>
-            ) : (
-              <div className="copy-state">
-                {f.copiedAt
-                  ? "已复制 · 尚未确认发送"
-                  : "尚未复制 · 尚未确认发送"}
-              </div>
-            )}
+          )}
+          <div className="sticky-action send-actions">
             <button
               className="secondary wide"
-              disabled={!f.text}
+              disabled={!f.text.trim() || stale || busy}
               onClick={copy}
             >
               <Copy size={17} />
               {f.copiedAt ? "再次复制" : "复制反馈"}
             </button>
-            {!locked && (
+            {!locked ? (
               <button
                 className="primary wide"
-                disabled={f.status !== "待发送" || readOnly}
-                onClick={() => doTransition("send")}
+                disabled={!f.text.trim() || stale || busy || readOnly}
+                onClick={markAndNext}
               >
-                我已实际发送，确认标记
+                标记已发送并下一位
               </button>
-            )}
-            <p className="footnote">只有手动确认后才记录发送时间。</p>
-            {!locked && (
+            ) : (
               <button
-                className="text-button centered"
-                onClick={() => setStage("review")}
+                className="primary wide"
+                disabled={index >= roster.length - 1}
+                onClick={() => move(1)}
               >
-                返回审核修改
+                处理下一位学生
               </button>
             )}
-          </section>
-          {locked && (
-            <button
-              className="primary wide"
-              disabled={index >= roster.length - 1}
-              onClick={() => move(1)}
-            >
-              处理下一位学生
-            </button>
-          )}
+            <p>复制不代表已发送，请发给家长后再标记。</p>
+          </div>
         </>
       )}
       <button

@@ -25,37 +25,31 @@ async function first(page: Page) {
 }
 async function generate(page: Page) {
   await page
-    .getByRole("button", { name: "生成草稿，进入审核", exact: true })
+    .getByRole("button", { name: "生成反馈，去复制", exact: true })
     .click();
   await expect(page.getByRole("textbox", { name: "反馈文案" })).toBeVisible();
 }
 async function review(page: Page) {
-  await page.getByLabel("我已核对事实与待完成事项").check();
-  await page
-    .getByRole("button", { name: "审核通过，进入待发", exact: true })
-    .click();
-}
-test("记录、审核、复制、手动发送与撤销；下一位独立保存", async ({ page }) => {
-  await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "今日工作台", exact: true }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "标记已发送并下一位", exact: true }),
+  ).toBeEnabled();
+}
+test("填写后直接复制、标记并下一位，无独立审核和勾选", async ({ page }) => {
+  await page.goto("/");
   await first(page);
   await page
     .getByLabel("具体事件")
     .fill("数学第3题漏看条件，提醒后读题并订正。");
-  await page.getByLabel("语文检查情况").selectOption("全部正确");
-  await page.getByLabel("语文订正情况").selectOption("无需订正");
   await page.getByLabel("数学检查情况").selectOption("少量错题");
   await page.getByLabel("数学订正情况").selectOption("已订正");
-  await page.getByLabel("书写工整程度").selectOption("基本工整");
   await generate(page);
-  expect(await page.getByLabel("反馈文案").inputValue()).toContain(
-    "数学作业有少量错题，已经完成订正",
-  );
+  await expect(page.getByLabel("我已核对事实与待完成事项")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "审核通过，进入待发" }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "复制反馈", exact: true }),
+  ).toBeVisible();
   await review(page);
   await page.evaluate(() =>
     Object.defineProperty(navigator, "clipboard", {
@@ -64,36 +58,41 @@ test("记录、审核、复制、手动发送与撤销；下一位独立保存",
     }),
   );
   await page.getByRole("button", { name: "复制反馈", exact: true }).click();
-  await expect(page.getByText("已复制 · 尚未确认发送")).toBeVisible();
-  const before = (await page.evaluate(
+  const ready = (await page.evaluate(
     () =>
       Object.values(
         JSON.parse(localStorage.getItem("after-school-workbench-v2")!)
           .feedbacks,
       )[0],
   )) as any;
-  expect(before.status).toBe("待发送");
-  expect(before.sentAt).toBeNull();
+  expect(ready.status).toBe("待发送");
+  expect(ready.sentAt).toBeNull();
   await page
-    .getByRole("button", { name: "我已实际发送，确认标记", exact: true })
+    .getByRole("button", { name: "标记已发送并下一位", exact: true })
     .click();
-  await expect(page.getByText("实际发送时间", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "撤销发送确认", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "我已实际发送，确认标记", exact: true }),
+    page.getByRole("heading", { name: "陈一诺", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "下一位", exact: true }).click();
   await expect(page.getByLabel("具体事件")).toHaveValue("");
-  await expect(page.getByLabel("数学检查情况")).toHaveValue("");
+  const sent = (await page.evaluate(
+    () =>
+      Object.values(
+        JSON.parse(localStorage.getItem("after-school-workbench-v2")!)
+          .feedbacks,
+      )[0],
+  )) as any;
+  expect(sent.status).toBe("已发送");
+  expect(sent.sentAt).toBeTruthy();
+  await page.getByRole("button", { name: "撤销上次标记", exact: true }).click();
   await page.reload();
   await page
     .getByRole("button", { name: "林小满 待发送", exact: true })
     .click();
-  await expect(
-    page.getByText("数学第3题漏看条件", { exact: false }),
-  ).toBeVisible();
+  expect(await page.getByLabel("反馈文案").inputValue()).toContain(
+    "数学第3题漏看条件",
+  );
 });
-test("记录修改后阻止审核、恢复上一版保留文案与观察", async ({ page }) => {
+test("记录修改后阻止发送、恢复上一版保留文案与观察", async ({ page }) => {
   await page.goto("/");
   await first(page);
   await page.getByLabel("具体事件").fill("原始真实事件");
@@ -102,14 +101,19 @@ test("记录修改后阻止审核、恢复上一版保留文案与观察", async
   await page.getByRole("button", { name: "换个说法", exact: true }).click();
   await page.getByRole("button", { name: "恢复上一版", exact: true }).click();
   await expect(page.getByLabel("反馈文案")).toHaveValue("老师人工修改后的文案");
-  await page.getByRole("button", { name: "返回修改记录", exact: true }).click();
+  await page
+    .locator(".steps")
+    .getByRole("button", { name: "填写信息", exact: true })
+    .click();
   await page.getByLabel("具体事件").fill("后来补充的真实事件");
   await page
     .locator(".steps")
-    .getByRole("button", { name: "审核", exact: true })
+    .getByRole("button", { name: "复制与发送", exact: true })
     .click();
   await expect(page.getByRole("alert")).toContainText("记录已更新");
-  await expect(page.getByLabel("我已核对事实与待完成事项")).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "标记已发送并下一位", exact: true }),
+  ).toBeDisabled();
   await page.getByRole("button", { name: "更新草稿", exact: true }).click();
   expect(await page.getByLabel("反馈文案").inputValue()).toContain(
     "后来补充的真实事件",
@@ -133,7 +137,7 @@ test("历史补发日期准确，历史和待发可找到跨日期记录", async
   await expect(page.getByLabel("反馈日期")).toHaveValue("2026-11-05");
   await review(page);
   await page
-    .getByRole("button", { name: "我已实际发送，确认标记", exact: true })
+    .getByRole("button", { name: "标记已发送并下一位", exact: true })
     .click();
   const result = await page.evaluate(
     () =>
@@ -186,7 +190,7 @@ test("学生管理、停用、偏好与数据导出可用", async ({ page }) => 
   await expect(page.getByLabel("默认篇幅")).toHaveValue("详细");
   await expect(page.getByLabel("默认语气")).toHaveValue("温和鼓励");
 });
-test("AI 失败保留草稿、保存失败不会进入审核", async ({ page }) => {
+test("AI失败保留原文、保存失败不会进入复制页", async ({ page }) => {
   await page.route("**/api/polish", (r) =>
     r.fulfill({ status: 503, body: "{}", contentType: "application/json" }),
   );
@@ -199,14 +203,17 @@ test("AI 失败保留草稿、保存失败不会进入审核", async ({ page }) 
   await page.locator(".review-more summary").click();
   await page.getByRole("button", { name: "AI 润色", exact: true }).click();
   await expect(page.getByLabel("反馈文案")).toHaveValue(text);
-  await page.getByRole("button", { name: "返回修改记录", exact: true }).click();
+  await page
+    .locator(".steps")
+    .getByRole("button", { name: "填写信息", exact: true })
+    .click();
   await page.evaluate(() => {
     Storage.prototype.setItem = () => {
       throw new DOMException("QuotaExceededError");
     };
   });
   await page
-    .getByRole("button", { name: "生成草稿，进入审核", exact: true })
+    .getByRole("button", { name: "生成反馈，去复制", exact: true })
     .click();
   await expect(page.getByRole("alert")).toContainText("保存失败");
   await expect(page.getByLabel("具体事件")).toBeVisible();
@@ -270,11 +277,14 @@ test("延迟复制不能撤销已发送状态，自动排版不能解除过期�
   await first(page);
   await page.getByLabel("具体事件").fill("最初记录");
   await generate(page);
-  await page.getByRole("button", { name: "返回修改记录", exact: true }).click();
+  await page
+    .locator(".steps")
+    .getByRole("button", { name: "填写信息", exact: true })
+    .click();
   await page.getByLabel("具体事件").fill("更新记录");
   await page
     .locator(".steps")
-    .getByRole("button", { name: "审核", exact: true })
+    .getByRole("button", { name: "复制与发送", exact: true })
     .click();
   await page.locator(".original-record>summary").click();
   await page.locator(".review-more summary").click();
@@ -342,11 +352,47 @@ test("未收到同步事件时也拒绝覆盖其他标签页写入，损坏数�
   });
   await expect(page.getByRole("alert")).toContainText("无法读取");
   await expect(
-    page.getByRole("button", { name: "生成草稿，进入审核" }),
+    page.getByRole("button", { name: "生成反馈，去复制" }),
   ).toBeDisabled();
   expect(
     await page.evaluate(() =>
       localStorage.getItem("after-school-workbench-v2"),
     ),
   ).toBe("corrupted-original");
+});
+
+test("最后一位标记后回到首页，保存失败时不标记也不跳转", async ({ page }) => {
+  const d = initial();
+  d.students = d.students.slice(0, 1);
+  await page.addInitScript((d) => {
+    if (!localStorage.getItem("after-school-workbench-v2"))
+      localStorage.setItem("after-school-workbench-v2", JSON.stringify(d));
+  }, d);
+  await page.goto("/");
+  await first(page);
+  await page.getByLabel("具体事件").fill("最后一位真实记录");
+  await generate(page);
+  await page.evaluate(() => {
+    (window as any).originalSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => {
+      throw new DOMException("QuotaExceededError");
+    };
+  });
+  await page
+    .getByRole("button", { name: "标记已发送并下一位", exact: true })
+    .click();
+  await expect(page.getByRole("alert")).toContainText("保存失败");
+  await expect(page.getByLabel("反馈文案")).toBeVisible();
+  await page.evaluate(() => {
+    Storage.prototype.setItem = (window as any).originalSetItem;
+  });
+  await page
+    .getByRole("button", { name: "标记已发送并下一位", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "今日工作台", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "林小满 已发送", exact: true }),
+  ).toBeVisible();
 });

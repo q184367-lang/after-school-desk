@@ -8,9 +8,9 @@ export default defineConfig({
     timezoneId: "Asia/Shanghai",
   },
   webServer: {
-    command: "npm run dev",
+    command: "npx vite preview --host 0.0.0.0 --port 5173 --strictPort",
     url: "http://127.0.0.1:5173",
-    reuseExistingServer: true,
+    reuseExistingServer: false,
   },
   projects: [
     { name: "desktop", use: { viewport: { width: 1440, height: 1000 } } },

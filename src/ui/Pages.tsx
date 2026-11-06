@@ -1,3 +1,4 @@
+import { confirmFeedbackSent, draftIsStale } from "../workflow";
 import { useEffect, useRef, useState } from "react";
 import {
   ChevronRight,
@@ -134,13 +135,20 @@ export function Pending() {
     [selected, setSelected] = useState(""),
     [lastSent, setLastSent] = useState<Feedback | null>(null);
   const entries = Object.values(data.feedbacks)
-    .filter((f) => f.status === "待发送")
+    .filter(
+      (f) =>
+        (f.status === "待发送" || f.status === "待审核") && !!f.text.trim(),
+    )
     .sort((a, b) => a.date.localeCompare(b.date));
   const f =
     entries.find((f) => key(f.studentId, f.date) === selected) || entries[0];
   const name = f ? data.students.find((s) => s.id === f.studentId)?.name : "";
   const copy = async () => {
     if (!f) return;
+    if (draftIsStale(f)) {
+      notify("记录已更新，请先更新文案");
+      return;
+    }
     try {
       await navigator.clipboard.writeText(f.text);
       if (markCopied(f.studentId, f.date, f.text))
@@ -153,7 +161,7 @@ export function Pending() {
     <div className="page">
       <div className="page-title">
         <h1>待发送</h1>
-        <span>已审核 {entries.length} 份</span>
+        <span>共 {entries.length} 份</span>
       </div>
       <p className="page-description">复制后，实际发给家长再确认。</p>
       {lastSent && (
@@ -204,23 +212,31 @@ export function Pending() {
           <section className="surface message-panel">
             <div className="message-heading">
               <h2>{name}</h2>
-              <span className="neutral-tag">已审核</span>
+              <span className="neutral-tag">待发送</span>
             </div>
             <p className="muted">反馈日期 {f.date}</p>
             <div className="message-content" tabIndex={0}>
               {f.text}
             </div>
+            {draftIsStale(f) && (
+              <p className="stale-warning">记录已更新，请先查看并更新文案。</p>
+            )}
             <div className="copy-state">
               {f.copiedAt ? "已复制 · 尚未确认发送" : "尚未复制 · 尚未确认发送"}
             </div>
-            <button className="secondary wide" onClick={copy}>
+            <button
+              className="secondary wide"
+              disabled={draftIsStale(f)}
+              onClick={copy}
+            >
               <Copy size={17} />
               {f.copiedAt ? "再次复制" : "复制反馈"}
             </button>
             <button
               className="primary wide"
+              disabled={draftIsStale(f)}
               onClick={() => {
-                const sent = transition(f, "send");
+                const sent = confirmFeedbackSent(f);
                 if (put(sent)) {
                   setLastSent(sent);
                   notify("已记录实际发送时间");
@@ -235,14 +251,14 @@ export function Pending() {
             className="text-button centered"
             onClick={() => open(f.studentId, f.date, "review")}
           >
-            返回审核修改
+            查看或修改文案
           </button>
         </>
       ) : (
         <section className="surface">
           <Empty
             title="当前没有待发送反馈"
-            text="记录并审核通过的反馈会出现在这里。"
+            text="生成后的未发送反馈会出现在这里。"
           />
         </section>
       )}
@@ -649,7 +665,7 @@ export function SettingsPage() {
         </button>
         {showAi && (
           <p className="setting-help">
-            由维护人员在服务端配置供应商、模型密钥与访问口令。模型密钥不得放入浏览器；审核页可通过“更多操作”尝试润色，失败时保留原文。
+            由维护人员在服务端配置供应商、模型密钥与访问口令。模型密钥不得放入浏览器；文案页可通过“更多操作”尝试润色，失败时保留原文。
           </p>
         )}
       </section>

@@ -1722,5 +1722,72 @@ main {
     margin: 22px 0 12px;
   }
 }
-@media(max-width:800px){.review-panel .feedback-text{min-height:210px}.verify-label{margin-top:20px}.original-record .review-more{margin-top:0}}
-@media(max-width:800px){.record-form{padding-top:12px}.subject-line{min-height:46px}.subject-column-labels{margin-top:12px}.daily-behaviour{margin-top:14px;padding-top:14px}.value-row{min-height:44px}}
+@media (max-width: 800px) {
+  .review-panel .feedback-text {
+    min-height: 210px;
+  }
+  .verify-label {
+    margin-top: 20px;
+  }
+  .original-record .review-more {
+    margin-top: 0;
+  }
+}
+@media (max-width: 800px) {
+  .record-form {
+    padding-top: 12px;
+  }
+  .subject-line {
+    min-height: 46px;
+  }
+  .subject-column-labels {
+    margin-top: 12px;
+  }
+  .daily-behaviour {
+    margin-top: 14px;
+    padding-top: 14px;
+  }
+  .value-row {
+    min-height: 44px;
+  }
+}
+.global-send-undo {
+  max-width: 760px;
+  margin: 0 auto 16px;
+}
+.send-actions {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 9px;
+  padding-bottom: 12px;
+}
+.send-actions .wide {
+  margin: 0;
+  font-size: 13px;
+  min-height: 47px;
+}
+.send-actions > p {
+  grid-column: 1/-1;
+  margin-top: 1px;
+  font-size: 11px;
+}
+.send-actions .secondary {
+  font-size: 13px;
+}
+.editing main:has(.send-actions) {
+  padding-bottom: 140px;
+}
+@media (max-width: 800px) {
+  .global-send-undo {
+    margin: 0 17px 15px;
+  }
+  .send-actions {
+    grid-template-columns: 108px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .send-actions .wide {
+    font-size: 12px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+}
