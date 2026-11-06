@@ -1,0 +1,183 @@
+export type Status = "未记录" | "待审核" | "待发送" | "已发送";
+export type Style = "自然亲切" | "简洁专业" | "温和鼓励";
+export interface Student {
+  id: string;
+  name: string;
+  grade: string;
+  active: boolean;
+  createdAt: string;
+}
+export interface Observation {
+  homework: string;
+  quality: string;
+  focus: string;
+  attitudes: string[];
+  improvements: string[];
+  event: string;
+}
+export interface Feedback {
+  studentId: string;
+  date: string;
+  record: Observation;
+  text: string;
+  status: Status;
+  sentAt: string | null;
+  updatedAt: string;
+}
+export interface Data {
+  version: 1;
+  students: Student[];
+  feedbacks: Record<string, Feedback>;
+  settings: { style: Style; emoji: boolean };
+}
+export const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+export const key = (id: string, date: string) => `${id}:${date}`;
+export const blank = (id: string, date: string): Feedback => ({
+  studentId: id,
+  date,
+  record: {
+    homework: "未核实",
+    quality: "未记录",
+    focus: "未记录",
+    attitudes: [],
+    improvements: [],
+    event: "",
+  },
+  text: "",
+  status: "未记录",
+  sentAt: null,
+  updatedAt: new Date().toISOString(),
+});
+export const initial = (): Data => ({
+  version: 1,
+  students: [
+    "林小满",
+    "陈一诺",
+    "许星禾",
+    "周予安",
+    "沈知夏",
+    "陆亦辰",
+    "苏可欣",
+    "顾言之",
+  ].map((name, i) => ({
+    id: `demo-${i}`,
+    name,
+    grade: i < 5 ? "三年级" : "四年级",
+    active: true,
+    createdAt: new Date().toISOString(),
+  })),
+  feedbacks: {},
+  settings: { style: "自然亲切", emoji: false },
+});
+export function template(
+  name: string,
+  f: Feedback,
+  style: Style,
+  emoji: boolean,
+) {
+  const r = f.record;
+  const facts = [
+    r.homework !== "未核实" ? `作业${r.homework}` : "作业完成情况尚未核实",
+    r.quality !== "未记录" ? `作业质量${r.quality}` : "",
+    r.focus !== "未记录" ? `学习时${r.focus}` : "",
+    r.attitudes.length ? `学习表现：${r.attitudes.join("、")}` : "",
+    r.improvements.length ? `后续需要关注：${r.improvements.join("、")}` : "",
+    r.event.trim(),
+  ].filter(Boolean);
+  const intro =
+    style === "简洁专业"
+      ? `${name} ${f.date} 学习反馈：`
+      : style === "温和鼓励"
+        ? `${name}家长您好，和您分享孩子${f.date}的学习记录：`
+        : `${name}家长您好，这是孩子${f.date}的晚托情况：`;
+  return `${intro}\n\n${facts.join("；")}。${style === "温和鼓励" ? "\n我们一起陪伴孩子慢慢进步。" : style === "自然亲切" ? "\n感谢您的配合与支持！" : ""}${emoji ? " 🌱" : ""}`;
+}
+export function transition(
+  f: Feedback,
+  action: "review" | "send" | "undo",
+): Feedback {
+  if (action === "review" && (!f.text.trim() || f.status !== "待审核"))
+    throw Error("请先生成或填写文案，再审核");
+  if (action === "send" && f.status !== "待发送") throw Error("请先审核反馈");
+  if (action === "undo" && f.status !== "已发送") throw Error("该反馈尚未发送");
+  return {
+    ...f,
+    status:
+      action === "review" ? "待发送" : action === "send" ? "已发送" : "待发送",
+    sentAt: action === "send" ? new Date().toISOString() : null,
+    updatedAt: new Date().toISOString(),
+  };
+}
+export const STORAGE = "after-school-workbench-v2";
+export function readData(): Data {
+  const raw = localStorage.getItem(STORAGE);
+  if (!raw) return initial();
+  const d = JSON.parse(raw);
+  if (!validData(d))
+    throw Error("本机数据无法读取，请保留原数据并联系维护人员");
+  return d;
+}
+
+export function validData(d: unknown): d is Data {
+  if (!d || typeof d !== "object") return false;
+  const v = d as Data;
+  if (
+    v.version !== 1 ||
+    !Array.isArray(v.students) ||
+    !v.feedbacks ||
+    typeof v.feedbacks !== "object" ||
+    !v.settings ||
+    !["自然亲切", "简洁专业", "温和鼓励"].includes(v.settings.style) ||
+    typeof v.settings.emoji !== "boolean"
+  )
+    return false;
+  const ids = new Set<string>();
+  for (const s of v.students) {
+    if (
+      !s ||
+      typeof s.id !== "string" ||
+      ids.has(s.id) ||
+      typeof s.name !== "string" ||
+      typeof s.grade !== "string" ||
+      typeof s.active !== "boolean"
+    )
+      return false;
+    ids.add(s.id);
+  }
+  for (const [k, f] of Object.entries(v.feedbacks)) {
+    if (
+      !f ||
+      !ids.has(f.studentId) ||
+      typeof f.date !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(f.date) ||
+      key(f.studentId, f.date) !== k ||
+      typeof f.text !== "string" ||
+      !["未记录", "待审核", "待发送", "已发送"].includes(f.status) ||
+      !Number.isFinite(Date.parse(f.updatedAt))
+    )
+      return false;
+    const r = f.record;
+    if (
+      !r ||
+      !["全部完成", "基本完成", "部分未完成", "未核实"].includes(r.homework) ||
+      !["较好", "一般", "需订正", "未记录"].includes(r.quality) ||
+      !["专注", "偶尔分心", "多次提醒", "未记录"].includes(r.focus) ||
+      typeof r.event !== "string" ||
+      !Array.isArray(r.attitudes) ||
+      !r.attitudes.every((x) => typeof x === "string") ||
+      !Array.isArray(r.improvements) ||
+      !r.improvements.every((x) => typeof x === "string")
+    )
+      return false;
+    if (
+      f.status === "已发送"
+        ? !f.sentAt || !Number.isFinite(Date.parse(f.sentAt))
+        : f.sentAt !== null
+    )
+      return false;
+  }
+  return true;
+}
