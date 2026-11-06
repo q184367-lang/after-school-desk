@@ -176,3 +176,19 @@ export function toggleNote(selected: string[], value: string) {
   const conflict = exclusiveNotes.find((pair) => pair.includes(value));
   return [...selected.filter((x) => !conflict?.includes(x)), value];
 }
+
+export const inspectionOptions = [
+  "全部正确",
+  "少量错题",
+  "错题较多",
+  "尚未检查",
+] as const;
+export const correctionOptions = [
+  "无需订正",
+  "已订正",
+  "部分待订正",
+  "未核实",
+] as const;
+export type SubjectId = (typeof subjects)[number]["id"];
+export type Inspection = (typeof inspectionOptions)[number];
+export type Correction = (typeof correctionOptions)[number];

@@ -159,12 +159,9 @@ test("新增书写纪律和各科正确率可保存，换说法不改变记录�
   await page
     .getByRole("button", { name: "课堂纪律：偶尔交谈", exact: true })
     .click();
-  await page
-    .getByRole("button", { name: "语文正确率90%", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "数学正确率100%", exact: true })
-    .click();
+  await page.locator(".rate-details summary").click();
+  await page.getByLabel("语文正确率", { exact: true }).fill("90");
+  await page.getByLabel("数学正确率", { exact: true }).fill("100");
   await page.getByLabel("英语正确率", { exact: true }).fill("0");
   await page.getByText("语文具体表现", { exact: true }).click();
   await page.getByRole("button", { name: "朗读较流利", exact: true }).click();
@@ -201,6 +198,7 @@ test("新增书写纪律和各科正确率可保存，换说法不改变记录�
   await page.getByRole("button", { name: "关闭录入", exact: true }).click();
   await page.reload();
   await page.getByRole("button", { name: "继续处理" }).first().click();
+  await page.locator(".rate-details summary").click();
   await expect(page.getByLabel("语文正确率", { exact: true })).toHaveValue(
     "90",
   );
@@ -293,4 +291,64 @@ test("升级后兼容旧记录，自定义可撤销，冲突学科选项不会�
     .inputValue();
   expect(text).toContain("旧版真实记录保留");
   expect(text).not.toContain("数学计算");
+});
+
+test("分科检查与订正快捷记录、撤销、持久化和学生隔离", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "记录反馈" }).first().click();
+  await expect(page.locator(".rate-details")).not.toHaveAttribute("open", "");
+  await expect(
+    page.getByLabel("数学正确率", { exact: true }),
+  ).not.toBeVisible();
+  await page
+    .getByRole("button", { name: "语文检查情况：全部正确", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "语文订正情况：无需订正", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "数学检查情况：少量错题", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "数学订正情况：已订正", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "英语检查情况：尚未检查", exact: true })
+    .click();
+  await page.getByRole("button", { name: "生成基础反馈", exact: true }).click();
+  let text = await page.getByRole("textbox", { name: "反馈文案" }).inputValue();
+  expect(text).toContain("数学作业有少量错题，已经完成订正");
+  expect(text).toContain("语文作业全部正确，无需订正");
+  expect(text).toContain("英语作业尚未检查");
+  expect(text).not.toContain("%");
+  await page.getByRole("button", { name: "关闭录入" }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "继续处理" }).first().click();
+  await expect(
+    page.getByRole("button", { name: "数学订正情况：已订正", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page
+    .getByRole("button", { name: "数学订正情况：已订正", exact: true })
+    .click();
+  await page.getByRole("button", { name: "生成基础反馈", exact: true }).click();
+  text = await page.getByRole("textbox", { name: "反馈文案" }).inputValue();
+  expect(text).toContain("数学作业有少量错题");
+  expect(text).not.toContain("已经完成订正");
+  await page
+    .getByRole("button", { name: "数学检查情况：错题较多", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "数学检查情况：少量错题", exact: true }),
+  ).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "下一位", exact: false }).click();
+  await expect(
+    page.getByRole("button", { name: "数学检查情况：错题较多", exact: true }),
+  ).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "生成基础反馈", exact: true }).click();
+  expect(
+    await page.getByRole("textbox", { name: "反馈文案" }).inputValue(),
+  ).not.toContain("数学作业");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    await page.evaluate(() => innerWidth),
+  );
 });

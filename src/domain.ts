@@ -1,5 +1,12 @@
 import { createFeedback } from "./feedback";
-import { handwritingOptions, disciplineOptions } from "./feedback-options";
+import {
+  handwritingOptions,
+  disciplineOptions,
+  inspectionOptions,
+  correctionOptions,
+  type Inspection,
+  type Correction,
+} from "./feedback-options";
 export type Status = "未记录" | "待审核" | "待发送" | "已发送";
 export type Style = "自然亲切" | "简洁专业" | "温和鼓励";
 export interface Student {
@@ -9,7 +16,12 @@ export interface Student {
   active: boolean;
   createdAt: string;
 }
+export interface SubjectCheck {
+  inspection?: Inspection;
+  correction?: Correction;
+}
 export interface Observation {
+  subjectChecks?: Partial<Record<"chinese" | "math" | "english", SubjectCheck>>;
   handwriting?: string;
   discipline?: string;
   accuracy?: Partial<Record<"chinese" | "math" | "english", number | null>>;
@@ -172,6 +184,30 @@ export function validData(d: unknown): d is Data {
       return false;
     if (r.discipline !== undefined && !disciplineOptions.includes(r.discipline))
       return false;
+    if (r.subjectChecks !== undefined) {
+      if (
+        !r.subjectChecks ||
+        typeof r.subjectChecks !== "object" ||
+        Array.isArray(r.subjectChecks)
+      )
+        return false;
+      for (const [subject, check] of Object.entries(r.subjectChecks)) {
+        if (
+          !["chinese", "math", "english"].includes(subject) ||
+          !check ||
+          typeof check !== "object" ||
+          Array.isArray(check) ||
+          Object.keys(check).some(
+            (k) => !["inspection", "correction"].includes(k),
+          ) ||
+          (check.inspection !== undefined &&
+            !inspectionOptions.includes(check.inspection)) ||
+          (check.correction !== undefined &&
+            !correctionOptions.includes(check.correction))
+        )
+          return false;
+      }
+    }
     if (r.accuracy !== undefined) {
       if (
         !r.accuracy ||

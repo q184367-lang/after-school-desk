@@ -173,13 +173,33 @@ export function createFeedback(
     for (let i = 1; i < core.length; i++) core[i] = gentle[core[i]] || core[i];
   }
   const rates = subjects.flatMap((s) => {
-    const rate = r.accuracy?.[s.id];
-    return typeof rate === "number" &&
+    const check = r.subjectChecks?.[s.id],
+      rate = r.accuracy?.[s.id];
+    const inspection: Record<string, string> = {
+      全部正确: "全部正确",
+      少量错题: "有少量错题",
+      错题较多: "错题较多",
+      尚未检查: "尚未检查",
+    };
+    const correction: Record<string, string> = {
+      无需订正: "无需订正",
+      已订正: "已经完成订正",
+      部分待订正: "还有部分内容待订正",
+      未核实: "订正情况尚未核实",
+    };
+    const checked = check?.inspection ? inspection[check.inspection] : "";
+    const corrected = check?.correction ? correction[check.correction] : "";
+    if (checked)
+      return [`${s.name}作业${checked}${corrected ? "，" + corrected : ""}`];
+    const numeric =
+      typeof rate === "number" &&
       Number.isFinite(rate) &&
       rate >= 0 &&
       rate <= 100
-      ? [`${s.name}作业正确率为${rate}%`]
-      : [];
+        ? `${s.name}作业正确率为${rate}%`
+        : "";
+    if (numeric) return [numeric + (corrected ? "，" + corrected : "")];
+    return corrected ? [`${s.name}作业${corrected}`] : [];
   });
   const details = r.details || {};
   const academic = ["chinese", "math", "english"].flatMap((group) =>

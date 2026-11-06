@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Check, Plus, X, ChevronDown } from "lucide-react";
 import type { Observation } from "./domain";
-import { noteGroups, subjects, toggleNote } from "./feedback-options";
+import { SubjectChecks } from "./SubjectChecks";
+import { noteGroups, toggleNote } from "./feedback-options";
 export function QuickNotes({
   record,
   onChange,
@@ -10,8 +11,7 @@ export function QuickNotes({
   onChange: (record: Observation) => void;
 }) {
   const [customGroup, setCustomGroup] = useState<string | null>(null),
-    [draft, setDraft] = useState(""),
-    [rateError, setRateError] = useState("");
+    [draft, setDraft] = useState("");
   const chosen = (group: string) =>
     group === "attitudes"
       ? record.attitudes
@@ -96,99 +96,7 @@ export function QuickNotes({
   };
   return (
     <>
-      <section className="accuracy-section" aria-label="各科作业正确率">
-        <div className="notes-section-title">
-          <b>各科作业正确率</b>
-          <span>未填不评价</span>
-        </div>
-        <p className="group-hint">填写老师核实的百分比，三个科目分别记录。</p>
-        <div className="accuracy-grid">
-          {subjects.map((subject) => (
-            <div className="subject-rate" key={subject.id}>
-              <label htmlFor={`rate-${subject.id}`}>
-                {subject.name}
-                <span className="rate-input">
-                  <input
-                    id={`rate-${subject.id}`}
-                    aria-label={`${subject.name}正确率`}
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    max={100}
-                    step="any"
-                    placeholder="未核实"
-                    value={record.accuracy?.[subject.id] ?? ""}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      if (value === "") {
-                        setRateError("");
-                        onChange({
-                          ...record,
-                          accuracy: { ...record.accuracy, [subject.id]: null },
-                        });
-                        return;
-                      }
-                      const rate = Number(value);
-                      if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
-                        setRateError(
-                          "正确率应在0%到100%之间，未保存超出范围的值",
-                        );
-                        return;
-                      }
-                      setRateError("");
-                      onChange({
-                        ...record,
-                        accuracy: { ...record.accuracy, [subject.id]: rate },
-                      });
-                    }}
-                  />
-                  <small>%</small>
-                </span>
-              </label>
-              <div className="rate-shortcuts">
-                {[100, 90, 80, 70].map((rate) => (
-                  <button
-                    type="button"
-                    aria-label={`${subject.name}正确率${rate}%`}
-                    aria-pressed={record.accuracy?.[subject.id] === rate}
-                    key={rate}
-                    onClick={() => {
-                      setRateError("");
-                      onChange({
-                        ...record,
-                        accuracy: { ...record.accuracy, [subject.id]: rate },
-                      });
-                    }}
-                  >
-                    {rate}%
-                  </button>
-                ))}
-              </div>
-              {record.accuracy?.[subject.id] != null && (
-                <button
-                  type="button"
-                  className="clear-rate"
-                  aria-label={`清除${subject.name}正确率`}
-                  onClick={() => {
-                    setRateError("");
-                    onChange({
-                      ...record,
-                      accuracy: { ...record.accuracy, [subject.id]: null },
-                    });
-                  }}
-                >
-                  清除
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-        {rateError && (
-          <p role="alert" className="rate-error">
-            {rateError}
-          </p>
-        )}
-      </section>
+      <SubjectChecks record={record} onChange={onChange} />
       {noteGroups.slice(0, 2).map((group) => (
         <div className="choice-group" key={group.id}>
           <label>
