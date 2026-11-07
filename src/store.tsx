@@ -1,7 +1,15 @@
 import { createContext, useContext } from "react";
 import type { Data, Feedback } from "./domain";
 export type Page =
-  "today" | "pending" | "history" | "more" | "students" | "settings" | "editor";
+  | "today"
+  | "pending"
+  | "history"
+  | "more"
+  | "students"
+  | "settings"
+  | "editor"
+  | "growth"
+  | "weekly";
 export type Stage = "record" | "review" | "send";
 export interface Workbench {
   data: Data;

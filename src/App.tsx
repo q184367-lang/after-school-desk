@@ -1,3 +1,5 @@
+import { GrowthProvider } from "./ui/GrowthContext";
+import { GrowthPage, WeeklyPage } from "./ui/GrowthPages";
 import { useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
@@ -16,6 +18,7 @@ import {
   type Feedback,
   readData,
   validData,
+  hydrateData,
   transition,
   initial,
   key,
@@ -37,7 +40,7 @@ function boot() {
   let raw: string | null = null;
   try {
     raw = localStorage.getItem(STORAGE);
-    const data = raw ? JSON.parse(raw) : initial();
+    const data = raw ? hydrateData(JSON.parse(raw)) : initial();
     if (!validData(data)) throw Error("Invalid data");
     return { data: data as Data, error: "", raw };
   } catch {
@@ -215,148 +218,165 @@ export default function App() {
         readOnly: readonly,
       }}
     >
-      <div className={`app ${page === "editor" ? "editing" : ""}`}>
-        <aside className="desktop-sidebar">
-          <div className="brand">
-            <Leaf size={22} />
-            <b>晚托</b>
-            <span>工作台</span>
-          </div>
-          <nav>
-            {links.map((n) => (
-              <button
-                className={page === n.id ? "active" : ""}
-                onClick={() => navigate(n.id)}
-                key={n.id}
-              >
-                <n.icon size={19} />
-                {n.label === "今日"
-                  ? "今日工作台"
-                  : n.label === "待发"
-                    ? "待发送"
-                    : n.label === "历史"
-                      ? "历史记录"
-                      : "更多"}
-              </button>
-            ))}
-            <button onClick={() => navigate("students")}>
-              <Users size={19} />
-              学生管理
-            </button>
-            <button onClick={() => navigate("settings")}>
-              <Settings size={19} />
-              设置
-            </button>
-          </nav>
-          <p>
-            本机工作空间
-            <br />
-            <span>未云端同步</span>
-          </p>
-        </aside>
-        <div className="workspace">
-          <header className="topbar">
-            {page === "editor" ? (
-              <button className="back-link" onClick={() => navigate("today")}>
-                <ChevronLeft size={23} />
-                今日工作台
-              </button>
-            ) : page === "students" || page === "settings" ? (
-              <button className="back-link" onClick={back}>
-                <ChevronLeft size={23} />
-                更多
-              </button>
-            ) : (
-              <span className="top-title">晚托工作台</span>
-            )}
-            <DatePicker />
-          </header>
-          {error && (
-            <div className="save-error" role="alert">
-              <span>{error}</span>
-              <button onClick={exportData}>导出备份</button>
+      <GrowthProvider>
+        <div className={`app ${page === "editor" ? "editing" : ""}`}>
+          <aside className="desktop-sidebar">
+            <div className="brand">
+              <Leaf size={22} />
+              <b>晚托</b>
+              <span>工作台</span>
             </div>
-          )}
-          {lastSent &&
-            data.feedbacks[key(lastSent.studentId, lastSent.date)]?.status ===
-              "已发送" && (
-              <div className="global-send-undo success-inline">
-                <Check size={16} />
-                已标记{" "}
-                {
-                  data.students.find((s) => s.id === lastSent.studentId)?.name
-                }{" "}
-                已发送
-                <button
-                  onClick={() => {
-                    const current =
-                      latest.current.feedbacks[
-                        key(lastSent.studentId, lastSent.date)
-                      ];
-                    if (
-                      current?.status === "已发送" &&
-                      put(transition(current, "undo"))
-                    ) {
-                      setLastSent(null);
-                      notify("已撤销上次发送标记");
-                    }
-                  }}
-                >
-                  撤销上次标记
-                </button>
-              </div>
-            )}
-          <main>
-            {page === "editor" && selection ? (
-              <Editor
-                key={selection.id + selection.date}
-                selection={selection}
-              />
-            ) : page === "today" ? (
-              <Home />
-            ) : page === "pending" ? (
-              <Pending />
-            ) : page === "history" ? (
-              <HistoryPage />
-            ) : page === "students" ? (
-              <Students />
-            ) : page === "settings" ? (
-              <SettingsPage />
-            ) : (
-              <More />
-            )}
-          </main>
-          {page !== "editor" && (
-            <nav className="bottom-nav" aria-label="主导航">
+            <nav>
               {links.map((n) => (
                 <button
-                  aria-label={n.label}
-                  className={
-                    page === n.id ||
-                    (n.id === "more" && ["students", "settings"].includes(page))
-                      ? "active"
-                      : ""
-                  }
+                  className={page === n.id ? "active" : ""}
                   onClick={() => navigate(n.id)}
                   key={n.id}
                 >
-                  <n.icon size={23} />
-                  <span>{n.label}</span>
+                  <n.icon size={19} />
+                  {n.label === "今日"
+                    ? "今日工作台"
+                    : n.label === "待发"
+                      ? "待发送"
+                      : n.label === "历史"
+                        ? "历史记录"
+                        : "更多"}
                 </button>
               ))}
+              <button onClick={() => navigate("growth")}>
+                <Users size={19} />
+                学生成长记录
+              </button>
+              <button onClick={() => navigate("weekly")}>
+                <CalendarDays size={19} />
+                每周反馈
+              </button>
+              <button onClick={() => navigate("students")}>
+                <Users size={19} />
+                学生管理
+              </button>
+              <button onClick={() => navigate("settings")}>
+                <Settings size={19} />
+                设置
+              </button>
             </nav>
+            <p>
+              本机工作空间
+              <br />
+              <span>未云端同步</span>
+            </p>
+          </aside>
+          <div className="workspace">
+            <header className="topbar">
+              {page === "editor" ? (
+                <button className="back-link" onClick={() => navigate("today")}>
+                  <ChevronLeft size={23} />
+                  今日工作台
+                </button>
+              ) : page === "students" || page === "settings" ? (
+                <button className="back-link" onClick={back}>
+                  <ChevronLeft size={23} />
+                  更多
+                </button>
+              ) : (
+                <span className="top-title">晚托工作台</span>
+              )}
+              <DatePicker />
+            </header>
+            {error && (
+              <div className="save-error" role="alert">
+                <span>{error}</span>
+                <button onClick={exportData}>导出备份</button>
+              </div>
+            )}
+            {lastSent &&
+              data.feedbacks[key(lastSent.studentId, lastSent.date)]?.status ===
+                "已发送" && (
+                <div className="global-send-undo success-inline">
+                  <Check size={16} />
+                  已标记{" "}
+                  {
+                    data.students.find((s) => s.id === lastSent.studentId)?.name
+                  }{" "}
+                  已发送
+                  <button
+                    onClick={() => {
+                      const current =
+                        latest.current.feedbacks[
+                          key(lastSent.studentId, lastSent.date)
+                        ];
+                      if (
+                        current?.status === "已发送" &&
+                        put(transition(current, "undo"))
+                      ) {
+                        setLastSent(null);
+                        notify("已撤销上次发送标记");
+                      }
+                    }}
+                  >
+                    撤销上次标记
+                  </button>
+                </div>
+              )}
+            <main>
+              {page === "editor" && selection ? (
+                <Editor
+                  key={selection.id + selection.date}
+                  selection={selection}
+                />
+              ) : page === "today" ? (
+                <Home />
+              ) : page === "pending" ? (
+                <Pending />
+              ) : page === "history" ? (
+                <HistoryPage />
+              ) : page === "students" ? (
+                <Students />
+              ) : page === "growth" ? (
+                <GrowthPage />
+              ) : page === "weekly" ? (
+                <WeeklyPage />
+              ) : page === "settings" ? (
+                <SettingsPage />
+              ) : (
+                <More />
+              )}
+            </main>
+            {page !== "editor" && (
+              <nav className="bottom-nav" aria-label="主导航">
+                {links.map((n) => (
+                  <button
+                    aria-label={n.label}
+                    className={
+                      page === n.id ||
+                      (n.id === "more" &&
+                        ["students", "settings", "growth", "weekly"].includes(
+                          page,
+                        ))
+                        ? "active"
+                        : ""
+                    }
+                    onClick={() => navigate(n.id)}
+                    key={n.id}
+                  >
+                    <n.icon size={23} />
+                    <span>{n.label}</span>
+                  </button>
+                ))}
+              </nav>
+            )}
+          </div>
+          {toast && (
+            <div className="toast" role="status">
+              <Check size={17} />
+              <span>{toast}</span>
+              <button aria-label="关闭提示" onClick={() => setToast("")}>
+                <X size={15} />
+              </button>
+            </div>
           )}
         </div>
-        {toast && (
-          <div className="toast" role="status">
-            <Check size={17} />
-            <span>{toast}</span>
-            <button aria-label="关闭提示" onClick={() => setToast("")}>
-              <X size={15} />
-            </button>
-          </div>
-        )}
-      </div>
+      </GrowthProvider>
     </WorkbenchContext.Provider>
   );
 }

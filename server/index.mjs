@@ -1,10 +1,14 @@
+import { installInternal } from "./internal.mjs";
+import { installWeekly } from "./weekly.mjs";
 import express from "express";
 import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
-export function createApp() {
+export function createApp(options = {}) {
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "24kb" }));
+  installInternal(app, options);
+  installWeekly(app);
   app.post("/api/polish", async (req, res) => {
     res.set("Cache-Control", "no-store");
     const token = process.env.AI_ACCESS_TOKEN;

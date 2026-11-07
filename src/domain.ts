@@ -1,3 +1,5 @@
+import { validScore, type DailyScore } from "./growth";
+import { validWeekly, type WeeklyFeedback } from "./weekly";
 import { createFeedback } from "./feedback";
 import {
   handwritingOptions,
@@ -34,6 +36,7 @@ export interface Observation {
   event: string;
 }
 export interface Feedback {
+  mode?: string;
   studentId: string;
   date: string;
   record: Observation;
@@ -48,6 +51,9 @@ export interface Feedback {
 }
 export interface Data {
   version: 1;
+  scores?: Record<string, DailyScore>;
+  weeklyFeedbacks?: Record<string, WeeklyFeedback>;
+  localTeacherId?: string;
   students: Student[];
   feedbacks: Record<string, Feedback>;
   settings: { style: Style; emoji: boolean; length?: "简短" | "详细" };
@@ -129,7 +135,7 @@ export const STORAGE = "after-school-workbench-v2";
 export function readData(): Data {
   const raw = localStorage.getItem(STORAGE);
   if (!raw) return initial();
-  const d = JSON.parse(raw);
+  const d = hydrateData(JSON.parse(raw));
   if (!validData(d))
     throw Error("本机数据无法读取，请保留原数据并联系维护人员");
   return d;
@@ -291,5 +297,75 @@ export function validData(d: unknown): d is Data {
     )
       return false;
   }
+  if (v.localTeacherId !== undefined && typeof v.localTeacherId !== "string")
+    return false;
+  if (
+    v.scores !== undefined &&
+    (!v.scores ||
+      Array.isArray(v.scores) ||
+      typeof v.scores !== "object" ||
+      !Object.entries(v.scores).every(
+        ([k, s]) =>
+          validScore(s) &&
+          ids.has(s.studentId) &&
+          k === s.evaluatorId + "|" + s.id,
+      ))
+  )
+    return false;
+  if (
+    v.weeklyFeedbacks !== undefined &&
+    (!v.weeklyFeedbacks ||
+      Array.isArray(v.weeklyFeedbacks) ||
+      typeof v.weeklyFeedbacks !== "object" ||
+      !Object.entries(v.weeklyFeedbacks).every(
+        ([k, w]) => validWeekly(w) && ids.has(w.studentId) && k === w.id,
+      ))
+  )
+    return false;
   return true;
+}
+
+export function hydrateData(value: unknown) {
+  if (!value || typeof value !== "object") return value;
+  const d = value as Data;
+  if (!d.feedbacks || typeof d.feedbacks !== "object") return d;
+  return {
+    ...d,
+    feedbacks: Object.fromEntries(
+      Object.entries(d.feedbacks).map(([id, f]) => [id, normalizeFeedback(f)]),
+    ),
+  };
+}
+
+function normalizeFeedback(f: Feedback): Feedback {
+  if (!f || typeof f !== "object" || typeof f.text !== "string") return f;
+  if (f.record && (typeof f.record !== "object" || Array.isArray(f.record)))
+    return f;
+  const record = { ...blank(f.studentId, f.date).record, ...f.record };
+  const source = (value: string | undefined) => {
+    if (!value) return value;
+    try {
+      const r = JSON.parse(value);
+      return r && typeof r === "object" && !Array.isArray(r)
+        ? JSON.stringify({ ...blank(f.studentId, f.date).record, ...r })
+        : value;
+    } catch {
+      return value;
+    }
+  };
+  return {
+    ...f,
+    record,
+    ...(f.generatedFrom !== undefined
+      ? { generatedFrom: source(f.generatedFrom) }
+      : {}),
+    ...(f.previousDraft
+      ? {
+          previousDraft: {
+            ...f.previousDraft,
+            source: source(f.previousDraft.source),
+          },
+        }
+      : {}),
+  };
 }

@@ -8,3 +8,6 @@ playwright-report/
 *.tsbuildinfo
 
 node_modules
+
+data/
+*.sqlite*

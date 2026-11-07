@@ -1,3 +1,5 @@
+import { ScoreCard } from "./ScoreCard";
+import { isAfterSchool } from "../weekly";
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -462,6 +464,9 @@ export function Editor({
               </section>
             </section>
           </fieldset>
+          {isAfterSchool(f) && (
+            <ScoreCard studentId={f.studentId} date={f.date} />
+          )}
           <p className="editor-caption">
             仅使用本次记录生成，未记录内容不评价。
           </p>

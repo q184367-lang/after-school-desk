@@ -2,6 +2,7 @@ import { confirmFeedbackSent, draftIsStale } from "../workflow";
 import { useEffect, useRef, useState } from "react";
 import {
   ChevronRight,
+  CalendarDays,
   Check,
   Users,
   Settings,
@@ -49,6 +50,16 @@ export function Home() {
       <div className="page-title">
         <h1>今日工作台</h1>
         <span>{active.length} 位学生</span>
+      </div>
+      <div className="growth-entry-links">
+        <button onClick={() => navigate("growth")}>
+          学生成长记录
+          <ChevronRight size={15} />
+        </button>
+        <button onClick={() => navigate("weekly")}>
+          每周反馈
+          <ChevronRight size={15} />
+        </button>
       </div>
       <div className="progress-summary">
         <span>
@@ -406,6 +417,16 @@ export function More() {
         <h1>更多</h1>
       </div>
       <section className="surface link-list">
+        <button onClick={() => navigate("growth")}>
+          <Users size={20} />
+          <span>学生成长记录</span>
+          <ChevronRight size={17} />
+        </button>
+        <button onClick={() => navigate("weekly")}>
+          <CalendarDays size={20} />
+          <span>每周反馈</span>
+          <ChevronRight size={17} />
+        </button>
         <button onClick={() => navigate("students")}>
           <Users size={20} />
           <span>学生管理</span>
@@ -670,6 +691,10 @@ export function SettingsPage() {
         )}
       </section>
       <h2 className="section-label">数据与备份</h2>
+      <p className="private-note">
+        全部数据 JSON
+        是老师内部备份，可能包含评分和说明，不得作为家长报告发送。家长文案请使用每日/每周反馈中的复制按钮。
+      </p>
       <section className="surface settings-list">
         <div className="setting-static">
           <span>存储方式</span>
@@ -694,7 +719,13 @@ export function SettingsPage() {
             if (
               prompt("请输入“删除全部数据”以确认。建议先导出备份。") ===
                 "删除全部数据" &&
-              save({ ...data, students: [], feedbacks: {} })
+              save({
+                ...data,
+                students: [],
+                feedbacks: {},
+                scores: {},
+                weeklyFeedbacks: {},
+              })
             )
               notify("已删除全部本机数据");
           }}
