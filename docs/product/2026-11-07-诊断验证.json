@@ -1,0 +1,45 @@
+{
+  "checkedAt": "2026-11-07 13:46:09",
+  "timezone": "Asia/Shanghai",
+  "productCodeBase": "17cbce2",
+  "weeklyRulesToneCheck": {
+    "sameInput": true,
+    "identical": true,
+    "natural": "虚拟学生家长您好，和您分享这周记录到的学习情况。\n\n本周仅有1天有效记录，以下只总结当日事实，不能据此判断一周变化。\n\n有1次记录了当天要求的作业全部完成。\n\n具体观察中，11-06：数学第3题提醒后已订正。\n\n尚无足够记录确定需要反复强调的问题，后续继续观察。\n\n下周可以在完成任务后留两分钟，自己核对是否有遗漏。",
+    "gentle": "虚拟学生家长您好，和您分享这周记录到的学习情况。\n\n本周仅有1天有效记录，以下只总结当日事实，不能据此判断一周变化。\n\n有1次记录了当天要求的作业全部完成。\n\n具体观察中，11-06：数学第3题提醒后已订正。\n\n尚无足够记录确定需要反复强调的问题，后续继续观察。\n\n下周可以在完成任务后留两分钟，自己核对是否有遗漏。"
+  },
+  "pureColorContrast": [
+    {
+      "foreground": "#9999a0",
+      "background": "#ffffff",
+      "ratio": 2.83
+    },
+    {
+      "foreground": "#92929b",
+      "background": "#ffffff",
+      "ratio": 3.09
+    },
+    {
+      "foreground": "#007aff",
+      "background": "#ffffff",
+      "ratio": 4.02
+    },
+    {
+      "foreground": "#0066cc",
+      "background": "#ffffff",
+      "ratio": 5.57
+    },
+    {
+      "foreground": "#62626b",
+      "background": "#ffffff",
+      "ratio": 6.04
+    }
+  ],
+  "scope": {
+    "freshBrowserCapture": false,
+    "fullApplicationTests": false,
+    "customAgentDiscovery": false,
+    "customAgentInvocation": false,
+    "productionChanged": false
+  }
+}
