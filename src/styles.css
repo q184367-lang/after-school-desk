@@ -7,8 +7,8 @@
   background: #f6f6f8;
   font-synthesis: none;
   font-size: 15px;
-  --blue: #007aff;
-  --secondary: #737378;
+  --blue: #0066cc;
+  --secondary: #62626b;
   --line: #e5e5ea;
   --surface: #fff;
 }
@@ -2102,5 +2102,55 @@ main {
   }
   .weekly-controls .value-row {
     font-size: 11px;
+  }
+}
+
+/* Experience refinement: readable supporting text and accessible controls. */
+.unsaved-label {
+  color: #965700;
+  font-size: 12px;
+  margin-left: 8px;
+}
+.draft-cache-status {
+  color: #37604b;
+  background: #f0f6f2;
+  padding: 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.review-panel > fieldset {
+  min-width: 0;
+}
+.review-more {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.review-more > summary {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.score-description,
+.private-note,
+.generation-method,
+.weekly-source small,
+.growth-roster small,
+.score-module small,
+.footnote {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.weekly-editor .form-label,
+.draft-options label {
+  font-size: 13px;
+}
+@media (max-width: 700px) {
+  .score-buttons button {
+    min-height: 44px;
+  }
+  .weekly-save-actions button {
+    min-height: 46px;
   }
 }

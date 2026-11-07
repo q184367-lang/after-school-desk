@@ -200,7 +200,7 @@ test("AI失败保留原文、保存失败不会进入复制页", async ({ page }
   await generate(page);
   const text = await page.getByLabel("反馈文案").inputValue();
   await page.locator(".original-record>summary").click();
-  await page.locator(".review-more summary").click();
+  await expect(page.locator(".review-more")).toHaveAttribute("open", "");
   await page.getByRole("button", { name: "AI 润色", exact: true }).click();
   await expect(page.getByLabel("反馈文案")).toHaveValue(text);
   await page
@@ -287,7 +287,7 @@ test("延迟复制不能撤销已发送状态，自动排版不能解除过期�
     .getByRole("button", { name: "复制与发送", exact: true })
     .click();
   await page.locator(".original-record>summary").click();
-  await page.locator(".review-more summary").click();
+  await expect(page.locator(".review-more")).toHaveAttribute("open", "");
   await expect(
     page.getByRole("button", { name: "重新排版", exact: true }),
   ).toBeDisabled();

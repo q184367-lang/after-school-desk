@@ -1,3 +1,4 @@
+import { useLeaveGuard } from "../leave-guard";
 import { useState } from "react";
 import { ChevronDown, LockKeyhole } from "lucide-react";
 import {
@@ -65,6 +66,17 @@ function ScoreForm({
     ),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const signature = JSON.stringify({
+    values: values.map((v) => (v === undefined ? "unset" : v)),
+    notes,
+    context,
+  });
+  const [savedSignature, setSavedSignature] = useState(signature);
+  const dirty = signature !== savedSignature;
+  useLeaveGuard(
+    dirty || busy,
+    "内部积分尚未保存。留在当前页面可继续编辑；确认离开将放弃未保存的选择。",
+  );
   const ready = values.every((v) => v !== undefined),
     totals = scoreTotals(values.map((v) => v ?? null));
   const save = async () => {
@@ -86,7 +98,8 @@ function ScoreForm({
         context,
       };
       assertScore(input);
-      await saveDaily(input);
+      if (await saveDaily(input)) setSavedSignature(signature);
+      else setError("积分未保存，请检查提示并重试；当前选择仍保留。");
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败");
     } finally {
@@ -99,6 +112,7 @@ function ScoreForm({
         <span>
           <LockKeyhole size={15} />
           内部积分
+          {dirty && <small className="unsaved-label">编辑未保存</small>}
         </span>
         <span>
           {previous

@@ -106,8 +106,9 @@ export function template(
   style: Style,
   emoji: boolean,
   variant = 0,
+  length: "简短" | "详细" = "详细",
 ) {
-  return createFeedback(name, f, style, emoji, variant);
+  return createFeedback(name, f, style, emoji, variant, length);
 }
 export function transition(
   f: Feedback,

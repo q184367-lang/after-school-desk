@@ -94,6 +94,7 @@ export function createFeedback(
   style: Style,
   emoji: boolean,
   variant = 0,
+  length: "简短" | "详细" = "详细",
 ) {
   const r = f.record,
     v = ((variant % 3) + 3) % 3,
@@ -216,6 +217,22 @@ export function createFeedback(
   );
   const family = details.family || [];
   const event = r.event.trim();
+  if (length === "简短") {
+    // 保留全部已记录事实和待办，通过去掉套话、压缩结构缩短，不截断事实。
+    return (
+      [
+        `${name}｜${f.date}`,
+        ...new Set(
+          [event, ...core, ...rates, ...academic, ...observed].filter(Boolean),
+        ),
+        recommendations.length ? `建议：${recommendations.join("；")}` : "",
+        family.length ? `家校建议：${family.join("；")}` : "",
+      ]
+        .filter(Boolean)
+        .map(punctuate)
+        .join(" ") + (emoji ? " 🌱" : "")
+    );
+  }
   const paragraphs = professional
     ? [
         `${name}｜${f.date} 晚托反馈`,

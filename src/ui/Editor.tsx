@@ -1,3 +1,4 @@
+import { confirmLeave } from "../leave-guard";
 import { ScoreCard } from "./ScoreCard";
 import { isAfterSchool } from "../weekly";
 import { useEffect, useRef, useState } from "react";
@@ -97,6 +98,7 @@ export function Editor({
     }
   };
   const generate = () => {
+    if (!confirmLeave()) return;
     try {
       let text = template(
         student.name,
@@ -104,12 +106,8 @@ export function Editor({
         style,
         data.settings.emoji,
         f.generationCount || 0,
+        length,
       );
-      if (length === "简短")
-        text = text.replace(
-          /\n\n这些习惯可以一点点练习，不必急于一次做好。/,
-          "",
-        );
       if (
         put({
           ...readyDraft(f, text),
@@ -257,7 +255,9 @@ export function Editor({
               className={stage === step.id ? "current" : ""}
               key={step.id}
               disabled={busy}
-              onClick={() => setStage(step.id)}
+              onClick={() => {
+                if (step.id === stage || confirmLeave()) setStage(step.id);
+              }}
             >
               {step.label}
               {stage === step.id && <span className="step-dot" />}
@@ -522,6 +522,16 @@ export function Editor({
                   记录已更新，当前草稿可能过期。请更新草稿或人工修改文案，再复制发送。
                 </div>
               )}
+              <button
+                type="button"
+                className="secondary wide"
+                onClick={generate}
+              >
+                应用语气与篇幅
+              </button>
+              <p className="muted">
+                选择后点击应用，会更新草稿；可恢复上一版。
+              </p>
               <textarea
                 className="feedback-text"
                 aria-label="反馈文案"
@@ -582,50 +592,50 @@ export function Editor({
                   {f.record.discipline || "未记录"}
                 </p>
               </div>
-              <fieldset disabled={locked || busy || readOnly}>
-                <details className="review-more">
-                  <summary>
-                    更多操作
-                    <ChevronDown size={16} />
-                  </summary>
-                  <label className="form-label">
-                    服务访问口令（仅本次会话，非模型密钥）
-                    <input
-                      aria-label="AI服务访问口令"
-                      type="password"
-                      autoComplete="off"
-                      value={token}
-                      onChange={(e) => setToken(e.target.value)}
-                    />
-                  </label>
-                  <div className="draft-actions">
-                    <button onClick={polish}>
-                      <Sparkles size={15} />
-                      {busy ? "润色中…" : "AI 润色"}
-                    </button>
-                    <button
-                      disabled={stale || !f.text}
-                      onClick={() => editText(compactFeedback(f.text), false)}
-                    >
-                      一键精简
-                    </button>
-                    <button
-                      disabled={stale || !f.text}
-                      onClick={() =>
-                        editText(
-                          f.text
-                            .replace(/；/g, "；\n")
-                            .replace(/\n{3,}/g, "\n\n"),
-                          false,
-                        )
-                      }
-                    >
-                      重新排版
-                    </button>
-                  </div>
-                </details>
-              </fieldset>
             </details>
+            <fieldset disabled={locked || busy || readOnly}>
+              <details className="review-more" open>
+                <summary>
+                  调整文案
+                  <ChevronDown size={16} />
+                </summary>
+                <label className="form-label">
+                  服务访问口令（仅本次会话，非模型密钥）
+                  <input
+                    aria-label="AI服务访问口令"
+                    type="password"
+                    autoComplete="off"
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                  />
+                </label>
+                <div className="draft-actions">
+                  <button onClick={polish}>
+                    <Sparkles size={15} />
+                    {busy ? "润色中…" : "AI 润色"}
+                  </button>
+                  <button
+                    disabled={stale || !f.text}
+                    onClick={() => editText(compactFeedback(f.text), false)}
+                  >
+                    一键精简
+                  </button>
+                  <button
+                    disabled={stale || !f.text}
+                    onClick={() =>
+                      editText(
+                        f.text
+                          .replace(/；/g, "；\n")
+                          .replace(/\n{3,}/g, "\n\n"),
+                        false,
+                      )
+                    }
+                  >
+                    重新排版
+                  </button>
+                </div>
+              </details>
+            </fieldset>
           </section>
           {locked ? (
             <div className="metadata-row">

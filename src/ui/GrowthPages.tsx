@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { confirmLeave, useLeaveGuard } from "../leave-guard";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, LockKeyhole, Copy } from "lucide-react";
 import { useWorkbench } from "../store";
 import { useGrowth } from "./GrowthContext";
@@ -41,6 +42,7 @@ export function TeacherConnection() {
           <button
             className="secondary wide"
             onClick={() => {
+              if (!confirmLeave()) return;
               disconnect();
               setToken("");
             }}
@@ -51,6 +53,7 @@ export function TeacherConnection() {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              if (!confirmLeave()) return;
               setBusy(true);
               setError("");
               try {
@@ -118,6 +121,7 @@ export function GrowthPage() {
             key={s.id}
             className={s.id === studentId ? "selected" : ""}
             onClick={() => {
+              if (!confirmLeave()) return;
               setStudentId(s.id);
               setEdit(false);
             }}
@@ -142,7 +146,7 @@ export function GrowthPage() {
               type="date"
               value={selectedDate}
               onChange={(e) => {
-                if (e.target.value) {
+                if (e.target.value && confirmLeave()) {
                   setSelectedDate(e.target.value);
                   setEdit(false);
                 }
@@ -172,6 +176,7 @@ export function GrowthPage() {
                   <button
                     key={when}
                     onClick={() => {
+                      if (!confirmLeave()) return;
                       setSelectedDate(when);
                       setEdit(false);
                     }}
@@ -225,7 +230,9 @@ export function GrowthPage() {
                 </details>
                 <button
                   className="secondary wide"
-                  onClick={() => setEdit(!edit)}
+                  onClick={() => {
+                    if (confirmLeave()) setEdit(!edit);
+                  }}
                 >
                   编辑当日评分
                 </button>
@@ -244,7 +251,9 @@ export function GrowthPage() {
                 <p className="muted">此日未评分，不按0分或负面表现处理。</p>
                 <button
                   className="secondary wide"
-                  onClick={() => setEdit(!edit)}
+                  onClick={() => {
+                    if (confirmLeave()) setEdit(!edit);
+                  }}
                 >
                   补充当日评分
                 </button>
@@ -285,9 +294,46 @@ interface Draft {
   emoji: boolean;
   remark: string;
 }
+const draftPrefix = "after-school-weekly-draft-v1:";
+function readDraft(
+  id: string,
+): {
+  draft: Draft | null;
+  style: Style;
+  emoji: boolean;
+  remark: string;
+} | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(draftPrefix + id) || "null");
+    if (
+      !v ||
+      !["自然亲切", "简洁专业", "温和鼓励"].includes(v.style) ||
+      typeof v.emoji !== "boolean" ||
+      typeof v.remark !== "string"
+    )
+      return null;
+    if (
+      v.draft !== null &&
+      (!v.draft ||
+        typeof v.draft.text !== "string" ||
+        typeof v.draft.generated !== "string" ||
+        typeof v.draft.fingerprint !== "string" ||
+        !Array.isArray(v.draft.ids) ||
+        !v.draft.ids.every((id: unknown) => typeof id === "string") ||
+        !["ai", "rules"].includes(v.draft.method))
+    )
+      return null;
+    return v;
+  } catch {
+    return null;
+  }
+}
 export function WeeklyPage() {
   const { data, save, notify, readOnly } = useWorkbench(),
     { session } = useGrowth();
+  const initialCache = readDraft(
+    weeklyKey(data.students[0]?.id || "", weekRange().start),
+  );
   const initialSaved =
     data.weeklyFeedbacks?.[
       weeklyKey(data.students[0]?.id || "", weekRange().start)
@@ -295,11 +341,15 @@ export function WeeklyPage() {
   const [studentId, setStudentId] = useState(data.students[0]?.id || ""),
     [when, setWhen] = useState(shanghaiDate()),
     [style, setStyle] = useState<Style>(
-      initialSaved?.style ?? data.settings.style,
+      initialCache?.style ?? initialSaved?.style ?? data.settings.style,
     ),
-    [emoji, setEmoji] = useState(initialSaved?.emoji ?? data.settings.emoji),
-    [remark, setRemark] = useState(initialSaved?.remark ?? ""),
-    [draft, setDraft] = useState<Draft | null>(null),
+    [emoji, setEmoji] = useState(
+      initialCache?.emoji ?? initialSaved?.emoji ?? data.settings.emoji,
+    ),
+    [remark, setRemark] = useState(
+      initialCache?.remark ?? initialSaved?.remark ?? "",
+    ),
+    [draft, setDraft] = useState<Draft | null>(initialCache?.draft ?? null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [reviewed, setReviewed] = useState(false),
@@ -315,26 +365,49 @@ export function WeeklyPage() {
     stale =
       displayedFingerprint !== undefined &&
       displayedFingerprint !== fingerprint;
+  const [cacheError, setCacheError] = useState(false);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        draftPrefix + id,
+        JSON.stringify({ draft, style, emoji, remark }),
+      );
+      setCacheError(false);
+    } catch {
+      setCacheError(true);
+    }
+  }, [id, draft, style, emoji, remark]);
+  useLeaveGuard(
+    cacheError && (!!draft || !!remark),
+    "草稿暂存失败，离开会丢失未保存的修改。确认离开？",
+  );
   const active = useRef({ id, fingerprint });
+  useEffect(
+    () => () => {
+      active.current = { id: "", fingerprint: "" };
+    },
+    [],
+  );
   active.current = { id, fingerprint };
   const name = data.students.find((s) => s.id === studentId)?.name || "";
   const select = (student: string, date: string) => {
     if (
       draft?.text &&
       draft.text !== (saved?.finalEditedText || "") &&
-      !confirm("当前草稿尚未保存，确认切换？已保存的周反馈不会改变。")
+      !confirm("当前草稿尚未归档，已暂存在本标签页。确认切换？")
     )
       return;
     setStudentId(student);
     setWhen(date);
-    setDraft(null);
+    const cache = readDraft(weeklyKey(student, weekRange(date).start));
+    setDraft(cache?.draft ?? null);
     setError("");
     setReviewed(false);
     const selected =
       data.weeklyFeedbacks?.[weeklyKey(student, weekRange(date).start)];
-    setRemark(selected?.remark ?? "");
-    setStyle(selected?.style ?? data.settings.style);
-    setEmoji(selected?.emoji ?? data.settings.emoji);
+    setRemark(cache?.remark ?? selected?.remark ?? "");
+    setStyle(cache?.style ?? selected?.style ?? data.settings.style);
+    setEmoji(cache?.emoji ?? selected?.emoji ?? data.settings.emoji);
   };
   const generate = async () => {
     if (!sources.length) {
@@ -625,6 +698,16 @@ export function WeeklyPage() {
               : "规则模板生成（非AI） · 请人工核对"}
           </p>
         )}
+        {draft && (
+          <p
+            className={cacheError ? "inline-error" : "draft-cache-status"}
+            role="status"
+          >
+            {cacheError
+              ? "草稿暂存失败，请先保存或复制备份。"
+              : "草稿已暂存在本标签页，刷新可恢复；尚未归档，关闭标签页后不保留。"}
+          </p>
+        )}
         {stale && (
           <p className="inline-error" role="alert">
             原始日反馈已修改，当前周反馈可能过期。已保存版本未被覆盖。
@@ -639,7 +722,7 @@ export function WeeklyPage() {
           className="feedback-text"
           aria-label="周反馈文案"
           placeholder="生成后可编辑；也可以查看该周已保存的版本。"
-          disabled={busy || (!draft && !saved)}
+          disabled={readOnly || busy || (!draft && !saved)}
           value={text}
           onChange={(e) => {
             setDraft(

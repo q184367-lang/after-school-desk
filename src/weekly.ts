@@ -233,9 +233,11 @@ export function ruleWeekly(
   const opening =
     style === "简洁专业"
       ? `${name}家长您好，本周学习记录如下。`
-      : variant % 2
-        ? `${name}家长您好，整理了这周实际记录到的晚托情况。`
-        : `${name}家长您好，和您分享这周记录到的学习情况。`;
+      : style === "温和鼓励"
+        ? `${name}家长您好，想和您一起看看这周实际记录的学习情况。`
+        : variant % 2
+          ? `${name}家长您好，整理了这周实际记录到的晚托情况。`
+          : `${name}家长您好，和您分享这周记录到的学习情况。`;
   const complete = sources.filter(
       (s) => s.record.homework === "全部完成",
     ).length,
@@ -316,7 +318,11 @@ export function ruleWeekly(
       homework,
       behaviour,
       improve,
-      advice,
+      style === "温和鼓励"
+        ? advice
+            .replace("下周可以", "下周不妨先试试")
+            .replace("自己核对是否有遗漏", "给自己一点检查时间，看看有没有遗漏")
+        : advice,
       note ? `老师补充：${note}` : "",
     ]
       .filter(Boolean)

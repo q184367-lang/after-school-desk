@@ -1,3 +1,4 @@
+import { confirmLeave } from "./leave-guard";
 import { GrowthProvider } from "./ui/GrowthContext";
 import { GrowthPage, WeeklyPage } from "./ui/GrowthPages";
 import { useEffect, useRef, useState } from "react";
@@ -105,10 +106,12 @@ export default function App() {
     return () => window.removeEventListener("storage", sync);
   }, []);
   const navigate = (next: Page) => {
+    if (next !== page && !confirmLeave()) return;
     setPage(next);
     window.scrollTo(0, 0);
   };
   const setDate = (value: string) => {
+    if (value !== date && !confirmLeave()) return;
     updateDate(value);
     if (page === "editor" && selection)
       setSelection({ ...selection, date: value, stage: "record" });
@@ -164,6 +167,7 @@ export default function App() {
     return put({ ...current, copiedAt: new Date().toISOString() });
   };
   const open = (id: string, when = date, stage?: Stage) => {
+    if (!confirmLeave()) return;
     updateDate(when);
     const f = latest.current.feedbacks[key(id, when)];
     setSelection({
@@ -177,7 +181,8 @@ export default function App() {
             ? "review"
             : "record"),
     });
-    navigate("editor");
+    setPage("editor");
+    window.scrollTo(0, 0);
   };
   const exportData = () => {
     try {
@@ -243,11 +248,17 @@ export default function App() {
                         : "更多"}
                 </button>
               ))}
-              <button onClick={() => navigate("growth")}>
+              <button
+                className={page === "growth" ? "active" : ""}
+                onClick={() => navigate("growth")}
+              >
                 <Users size={19} />
                 学生成长记录
               </button>
-              <button onClick={() => navigate("weekly")}>
+              <button
+                className={page === "weekly" ? "active" : ""}
+                onClick={() => navigate("weekly")}
+              >
                 <CalendarDays size={19} />
                 每周反馈
               </button>

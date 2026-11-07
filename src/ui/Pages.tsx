@@ -726,8 +726,20 @@ export function SettingsPage() {
                 scores: {},
                 weeklyFeedbacks: {},
               })
-            )
-              notify("已删除全部本机数据");
+            ) {
+              try {
+                Object.keys(sessionStorage)
+                  .filter((key) =>
+                    key.startsWith("after-school-weekly-draft-v1:"),
+                  )
+                  .forEach((key) => sessionStorage.removeItem(key));
+                notify("已删除全部本机数据及本标签页周报草稿");
+              } catch {
+                notify(
+                  "正式记录已删除，但草稿清理失败，请关闭本标签页清除会话草稿",
+                );
+              }
+            }
           }}
         >
           删除本机全部数据
