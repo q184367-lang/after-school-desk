@@ -59,6 +59,28 @@ it("AI 配置后，拒绝无授权和格式错误的调用", async () => {
 });
 
 import { vi } from "vitest";
+it("AI 编造未记录表现时切换备用模型，合格结果才返回", async () => {
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, { AI_ACCESS_TOKEN: "test-only", AI_API_KEY: "test-secret", AI_BASE_URL: "https://example.invalid/v1", AI_MODEL: "qwen-flash", AI_BACKUP_MODEL: "qwen-plus" });
+  const models: string[] = [];
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    if (!String(input).startsWith("https://example.invalid")) return originalFetch(input, init);
+    models.push(JSON.parse(String(init?.body)).model);
+    const text = models.length === 1 ? "虚拟同学家长您好！孩子书写工整。\n📖 语文作业全部正确。" : "虚拟同学家长您好！\n📖 语文作业全部正确。";
+    return Response.json({ choices: [{ message: { content: text } }] });
+  });
+  try {
+    await withServer(async (url) => {
+      const response = await originalFetch(url + "/api/polish", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer test-only" }, body: JSON.stringify({ name: "虚拟同学", feedback: { date: "2026-11-04", record: { homework: "未核实", subjectChecks: { chinese: { inspection: "全部正确" } } } }, operation: "generate", style: "自然亲切", emoji: false }) });
+      expect(response.status).toBe(200);
+      expect((await response.json()).model).toBe("qwen-plus");
+      expect(models).toEqual(["qwen-flash", "qwen-plus"]);
+    });
+  } finally {
+    spy.mockRestore();
+    for (const k of ["AI_ACCESS_TOKEN", "AI_API_KEY", "AI_BASE_URL", "AI_MODEL", "AI_BACKUP_MODEL"]) delete process.env[k];
+  }
+});
 it("润色请求传入教师修改的草稿，但不传内部积分", async () => {
   const originalFetch = globalThis.fetch;
   Object.assign(process.env, { AI_ACCESS_TOKEN: "test-only", AI_API_KEY: "test-secret", AI_BASE_URL: "https://example.invalid/v1", AI_MODEL: "qwen-flash" });
@@ -66,7 +88,7 @@ it("润色请求传入教师修改的草稿，但不传内部积分", async () =
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     if (!String(input).startsWith("https://example.invalid")) return originalFetch(input, init);
     sent = JSON.parse(String(init?.body));
-    return Response.json({ choices: [{ message: { content: "润色结果" } }] });
+    return Response.json({ choices: [{ message: { content: "虚拟同学家长您好！润色结果。" } }] });
   });
   try {
     await withServer(async (url) => {

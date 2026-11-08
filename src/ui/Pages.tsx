@@ -645,7 +645,7 @@ export function SettingsPage() {
           </select>
         </label>
         <label>
-          <span>少量表情</span>
+          <span>额外装饰表情</span>
           <input
             className="switch"
             aria-label="少量表情"

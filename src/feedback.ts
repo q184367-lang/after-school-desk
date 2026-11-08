@@ -173,7 +173,8 @@ export function createFeedback(
     };
     for (let i = 1; i < core.length; i++) core[i] = gentle[core[i]] || core[i];
   }
-  const rates = subjects.flatMap((s) => {
+  const details = r.details || {};
+  const subjectLines = subjects.flatMap((s) => {
     const check = r.subjectChecks?.[s.id],
       rate = r.accuracy?.[s.id];
     const inspection: Record<string, string> = {
@@ -190,8 +191,6 @@ export function createFeedback(
     };
     const checked = check?.inspection ? inspection[check.inspection] : "";
     const corrected = check?.correction ? correction[check.correction] : "";
-    if (checked)
-      return [`${s.name}作业${checked}${corrected ? "，" + corrected : ""}`];
     const numeric =
       typeof rate === "number" &&
       Number.isFinite(rate) &&
@@ -199,13 +198,16 @@ export function createFeedback(
       rate <= 100
         ? `${s.name}作业正确率为${rate}%`
         : "";
-    if (numeric) return [numeric + (corrected ? "，" + corrected : "")];
-    return corrected ? [`${s.name}作业${corrected}`] : [];
+    const status = checked
+      ? `${s.name}作业${checked}${corrected ? "，" + corrected : ""}`
+      : numeric ? numeric + (corrected ? "，" + corrected : "")
+      : corrected ? `${s.name}作业${corrected}` : "";
+    const observations = (details[s.id] || []).map((item) => sentences[item] || item);
+    if (!status && !observations.length) return [];
+    const icon = { chinese: "📖", math: "🔢", english: "🔤" }[s.id];
+    const extra = observations.map((value) => status && value.startsWith(s.name) ? value.slice(s.name.length) : value);
+    return [`${icon} ${status ? join([status, ...extra]) : `${s.name}：${join(observations.map((value) => value.startsWith(s.name) ? value.slice(s.name.length) : value))}`}`];
   });
-  const details = r.details || {};
-  const academic = ["chinese", "math", "english"].flatMap((group) =>
-    (details[group] || []).map((item) => sentences[item] || item),
-  );
   const observed = [
     ...(r.attitudes || []),
     ...(details.habits || []),
@@ -221,24 +223,26 @@ export function createFeedback(
     // 保留全部已记录事实和待办，通过去掉套话、压缩结构缩短，不截断事实。
     return (
       [
-        `${name}｜${f.date}`,
+        `${name}家长您好！`,
         ...new Set(
-          [event, ...core, ...rates, ...academic, ...observed].filter(Boolean),
+          [event, ...core, ...observed].filter(Boolean),
         ),
+        subjectLines.join("\n"),
         recommendations.length ? `建议：${recommendations.join("；")}` : "",
         family.length ? `家校建议：${family.join("；")}` : "",
       ]
         .filter(Boolean)
         .map(punctuate)
-        .join(" ") + (emoji ? " 🌱" : "")
+        .join("\n\n") + (emoji ? " 🌱" : "")
     );
   }
   const paragraphs = professional
     ? [
-        `${name}｜${f.date} 晚托反馈`,
+        `${name}家长您好！`,
+        `反馈日期：${f.date}`,
         join(core),
         event ? `具体记录：${punctuate(event)}` : "",
-        join([...rates, ...academic]),
+        subjectLines.join("\n"),
         join(observed),
         recommendations.length
           ? `后续建议：${recommendations.join("；")}。`
@@ -253,7 +257,7 @@ export function createFeedback(
         ][v],
         event ? punctuate(event) : "",
         join(core),
-        join([...rates, ...academic]),
+        subjectLines.join("\n"),
         join(observed),
         recommendations.length
           ? `接下来可以试着${recommendations.join("，也可以")}。`

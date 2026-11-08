@@ -1,5 +1,31 @@
 import { describe, it, expect } from "vitest";
 import { blank, initial, key, template, validData } from "../src/domain";
+it("发送对象是家长，每个已记录科目独立成行且不重复科目名称", () => {
+  const f = blank("a", "2026-11-04");
+  Object.assign(f.record, {
+    subjectChecks: { chinese: { inspection: "全部正确" }, math: { inspection: "少量错题", correction: "已订正" }, english: { inspection: "尚未检查" } },
+    details: { chinese: ["朗读较流利"], math: ["计算较准确"], english: ["单词认读较熟练"] },
+  });
+  for (const style of ["自然亲切", "简洁专业", "温和鼓励"] as const) for (const length of ["简短", "详细"] as const) {
+    const text = template("虚拟同学", f, style, false, 0, length);
+    expect(text.startsWith("虚拟同学家长您好")).toBe(true);
+    const lines = text.split("\n");
+    expect(lines.filter((line) => line.startsWith("📖 语文"))).toHaveLength(1);
+    expect(lines.filter((line) => line.startsWith("🔢 数学"))).toHaveLength(1);
+    expect(lines.filter((line) => line.startsWith("🔤 英语"))).toHaveLength(1);
+    expect(lines.find((line) => line.startsWith("📖 语文"))).toContain("朗读");
+    expect(lines.find((line) => line.startsWith("🔢 数学"))).toContain("完成订正");
+    expect(text).not.toContain("今天你");
+  }
+});
+it("未填写的科目不出现，单独的学科观察也有对应行", () => {
+  const f = blank("a", "2026-11-04");
+  f.record.details = { english: ["发音需要纠正"] };
+  const text = template("虚拟同学", f, "自然亲切", false, 0, "简短");
+  expect(text).toContain("🔤 英语");
+  expect(text).not.toContain("📖 语文");
+  expect(text).not.toContain("🔢 数学");
+});
 describe("更自然且内容充分的反馈", () => {
   it("将快捷标签写成完整句子，不再堆砌评价标签", () => {
     const f = blank("a", "2026-11-04");
