@@ -34,16 +34,16 @@ async function review(page: Page) {
     page.getByRole("button", { name: "标记已发送并下一位", exact: true }),
   ).toBeEnabled();
 }
-test("AI 未填写或填错访问口令时给出具体提示并保留原文", async ({ page }) => {
+test("自动连接失败或访问口令错误时给出具体提示并保留原文", async ({ page }) => {
   await page.goto("/");
   await first(page);
   await page.getByLabel("具体事件").fill("数学题已订正");
   await generate(page);
   const before = await page.getByLabel("反馈文案").inputValue();
-  await page.getByRole("button", { name: "AI 润色", exact: true }).click();
-  await expect(page.getByText("请先填写服务访问口令，再使用 AI 润色")).toBeVisible();
-  await page.getByLabel("AI服务访问口令").fill("wrong-token");
   await page.route("**/api/polish", (route) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "服务访问口令不正确" }) }));
+  await page.getByRole("button", { name: "AI 润色", exact: true }).click();
+  await expect(page.getByText("自动连接未成功，请刷新页面或填写服务访问口令")).toBeVisible();
+  await page.getByLabel("AI服务访问口令").fill("wrong-token");
   const requested = page.waitForResponse((response) => response.url().endsWith("/api/polish"));
   await page.getByRole("button", { name: "AI 润色", exact: true }).click();
   expect((await requested).status()).toBe(401);

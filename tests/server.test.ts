@@ -1,4 +1,5 @@
 import { it, expect } from "vitest";
+import { request as httpRequest } from "node:http";
 // @ts-expect-error JavaScript service boundary
 import { createApp } from "../server/index.mjs";
 async function withServer(fn: (url: string) => Promise<void>) {
@@ -58,6 +59,35 @@ it("AI 配置后，拒绝无授权和格式错误的调用", async () => {
 });
 
 import { vi } from "vitest";
+it("本机自动会话只允许本机同源请求，跨站请求仍被拒绝", async () => {
+  Object.assign(process.env, { LOCAL_AUTO_AUTH: "true", AI_ACCESS_TOKEN: "test-only", AI_API_KEY: "test-secret", AI_BASE_URL: "https://example.invalid/v1", AI_MODEL: "qwen-flash" });
+  const originalFetch = globalThis.fetch;
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => String(input).startsWith("https://example.invalid") ? Response.json({ choices: [{ message: { content: "虚拟学生今日表现良好。" } }] }) : originalFetch(input, init));
+  try {
+    await withServer(async (url) => {
+      const home = await originalFetch(url + "/", { headers: { "Sec-Fetch-Site": "none" } });
+      const cookie = home.headers.get("set-cookie")?.split(";")[0];
+      expect(cookie).toBeTruthy();
+      expect(home.headers.get("set-cookie")).toContain("HttpOnly");
+      const body = JSON.stringify({ name: "虚拟同学", feedback: { date: "2026-11-04", record: { homework: "未核实" } }, style: "自然亲切", emoji: false });
+      const call = (origin: string, site: string) => originalFetch(url + "/api/polish", { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie!, Origin: origin, "Sec-Fetch-Site": site }, body });
+      expect((await call("https://example.invalid", "cross-site")).status).toBe(401);
+      expect((await call(url, "same-origin")).status).toBe(200);
+      expect((await originalFetch(url + "/api/polish", { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie!, Origin: url, "Sec-Fetch-Site": "same-origin", Authorization: "Bearer wrong" }, body })).status).toBe(401);
+      const hostile = await originalFetch(url + "/", { headers: { "Sec-Fetch-Site": "cross-site" } });
+      expect(hostile.headers.get("set-cookie")).toBeNull();
+      const rebindingCookie = await new Promise<string[] | undefined>((resolve, reject) => {
+        const request = httpRequest(url + "/", { headers: { Host: "example.invalid", "Sec-Fetch-Site": "none" } }, (response) => { response.resume(); resolve(response.headers["set-cookie"]); });
+        request.on("error", reject);
+        request.end();
+      });
+      expect(rebindingCookie).toBeUndefined();
+    });
+  } finally {
+    spy.mockRestore();
+    for (const k of ["LOCAL_AUTO_AUTH", "AI_ACCESS_TOKEN", "AI_API_KEY", "AI_BASE_URL", "AI_MODEL"]) delete process.env[k];
+  }
+});
 it("主模型暂不可用时使用千问备用模型并返回来源", async () => {
   const originalFetch = globalThis.fetch;
   Object.assign(process.env, { AI_ACCESS_TOKEN: "test-only", AI_API_KEY: "test-secret", AI_BASE_URL: "https://example.invalid/v1", AI_MODEL: "qwen-flash", AI_BACKUP_MODEL: "qwen-plus" });

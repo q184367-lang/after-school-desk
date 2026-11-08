@@ -3,10 +3,30 @@ import { installWeekly } from "./weekly.mjs";
 import express from "express";
 import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
+const isLoopback = (req) =>
+  process.env.LOCAL_AUTO_AUTH === "true" &&
+  req.hostname === "127.0.0.1" &&
+  ["127.0.0.1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
+function localSessionAuthorized(req, token) {
+  if (!isLoopback(req) || req.get("Origin") !== `http://${req.get("Host")}` || req.get("Sec-Fetch-Site") !== "same-origin") return false;
+  const cookie = (req.get("Cookie") || "").split(";").map((part) => part.trim()).find((part) => part.startsWith("local_ai_session="));
+  if (!cookie) return false;
+  let value;
+  try { value = decodeURIComponent(cookie.slice("local_ai_session=".length)); } catch { return false; }
+  const actual = Buffer.from(value), expected = Buffer.from(token);
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
 export function createApp(options = {}) {
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "24kb" }));
+  app.use((req, res, next) => {
+    if (req.method === "GET" && req.path === "/" && isLoopback(req) && process.env.AI_ACCESS_TOKEN && ["none", "same-origin"].includes(req.get("Sec-Fetch-Site"))) {
+      res.cookie("local_ai_session", process.env.AI_ACCESS_TOKEN, { httpOnly: true, sameSite: "strict", path: "/" });
+      res.set("Cache-Control", "no-store");
+    }
+    next();
+  });
   installInternal(app, options);
   installWeekly(app);
   app.post("/api/polish", async (req, res) => {
@@ -22,8 +42,9 @@ export function createApp(options = {}) {
     const supplied = Buffer.from(req.get("Authorization") || "");
     const expected = Buffer.from(`Bearer ${token}`);
     if (
-      supplied.length !== expected.length ||
-      !timingSafeEqual(supplied, expected)
+      !(supplied.length === 0 && localSessionAuthorized(req, token)) &&
+      (supplied.length !== expected.length ||
+      !timingSafeEqual(supplied, expected))
     )
       return res.status(401).json({ error: "服务访问口令不正确" });
     const { name, feedback, style, emoji } = req.body || {};
