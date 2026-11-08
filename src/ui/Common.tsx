@@ -94,14 +94,16 @@ export function Empty({
 export function RecordRow({
   f,
   onClick,
+  expanded,
 }: {
   f: Feedback;
   onClick: () => void;
+  expanded?: boolean;
 }) {
   const { data } = useWorkbench();
   const s = data.students.find((x) => x.id === f.studentId);
   return (
-    <button className="record-row" onClick={onClick}>
+    <button className="record-row" onClick={onClick} aria-expanded={expanded}>
       <span>
         <b>{s?.name || "归档学生"}</b>
         <small>反馈日期 {f.date}</small>

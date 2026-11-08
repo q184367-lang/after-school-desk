@@ -164,6 +164,27 @@ test("记录修改后阻止发送、恢复上一版保留文案与观察", async
   );
   await review(page);
 });
+test("历史详情默认收起，点击记录在该学生下方展开及收起", async ({ page }) => {
+  const d = initial();
+  for (const [index, text] of [[0, "第一位学生的反馈"], [1, "第二位学生的反馈"]] as const) {
+    const f = blank(d.students[index].id, "2026-11-05");
+    f.text = text; f.status = "待发送";
+    d.feedbacks[key(f.studentId, f.date)] = f;
+  }
+  await page.addInitScript((value) => localStorage.setItem("after-school-workbench-v2", JSON.stringify(value)), d);
+  await page.goto("/"); await nav(page, "历史");
+  const firstRow = page.getByRole("button", { name: /林小满.*反馈日期/ });
+  const secondRow = page.getByRole("button", { name: /陈一诺.*反馈日期/ });
+  await expect(page.locator(".message-panel")).toHaveCount(0);
+  await firstRow.click();
+  await expect(firstRow).toHaveAttribute("aria-expanded", "true");
+  await expect(firstRow.locator("..").locator(".message-panel")).toContainText("第一位学生的反馈");
+  await secondRow.click();
+  await expect(page.locator(".message-panel")).toHaveCount(1);
+  await expect(secondRow.locator("..").locator(".message-panel")).toContainText("第二位学生的反馈");
+  await secondRow.click();
+  await expect(page.locator(".message-panel")).toHaveCount(0);
+});
 test("历史补发日期准确，历史和待发可找到跨日期记录", async ({ page }) => {
   const d = initial();
   const old = blank(d.students[0].id, "2026-11-05");
@@ -177,6 +198,7 @@ test("历史补发日期准确，历史和待发可找到跨日期记录", async
   );
   await page.goto("/");
   await nav(page, "历史");
+  await page.getByRole("button", { name: /林小满.*反馈日期/ }).click();
   await page.getByRole("button", { name: "查看并补发", exact: true }).click();
   await expect(page.getByLabel("反馈日期")).toHaveValue("2026-11-05");
   await review(page);
@@ -281,6 +303,7 @@ test("新版兼容旧记录，删除此日反馈不影响其他日期", async ({
   await nav(page, "历史");
   await page.getByLabel("开始日期").fill("2026-11-04");
   await page.getByLabel("结束日期").fill("2026-11-04");
+  await page.getByRole("button", { name: /林小满.*反馈日期/ }).first().click();
   await page.getByRole("button", { name: "编辑反馈记录", exact: true }).click();
   await expect(page.getByLabel("具体事件")).toHaveValue("旧版真实记录");
   await expect(page.getByText("详细记录：具体百分比（选填）")).toHaveCount(0);

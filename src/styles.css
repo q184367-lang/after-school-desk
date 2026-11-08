@@ -645,9 +645,9 @@ main {
   color: #aaa;
 }
 .history-list {
-  max-height: 380px;
-  overflow: auto;
+  overflow: hidden;
 }
+.history-list .history-detail { margin: 0; padding: 18px 24px 24px; background: #f8fbff; border-bottom: 1px solid var(--line); }
 .history-list > div:last-child .record-row {
   border-bottom: 0;
 }
@@ -1638,7 +1638,7 @@ main {
     font-size: 11px;
   }
   .history-list {
-    max-height: 330px;
+    max-height: none;
   }
   .queue-row {
     padding: 13px 15px;

@@ -298,7 +298,6 @@ export function HistoryPage() {
       (a, b) =>
         b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt),
     );
-  const f = list.find((f) => key(f.studentId, f.date) === selected) || list[0];
   return (
     <div className="page">
       <div className="page-title">
@@ -355,7 +354,7 @@ export function HistoryPage() {
         {list.map((item) => (
           <div
             className={
-              key(f.studentId, f.date) === key(item.studentId, item.date)
+              selected === key(item.studentId, item.date)
                 ? "selected-record"
                 : ""
             }
@@ -363,8 +362,28 @@ export function HistoryPage() {
           >
             <RecordRow
               f={item}
-              onClick={() => setSelected(key(item.studentId, item.date))}
+              expanded={selected === key(item.studentId, item.date)}
+              onClick={() => setSelected(selected === key(item.studentId, item.date) ? "" : key(item.studentId, item.date))}
             />
+            {selected === key(item.studentId, item.date) && (
+              <section className="message-panel history-detail">
+                <h2>{item.date} 的反馈</h2>
+                {item.date !== today() && (
+                  <p className="historical-note">历史反馈 · 所属日期保持 {item.date}</p>
+                )}
+                <div className="message-content">
+                  {item.text || "尚未生成文案，请进入记录页补充。"}
+                </div>
+                <div className="metadata-row"><span>更新时间</span><span>{timeLabel(item.updatedAt)}</span></div>
+                <div className="metadata-row"><span>实际发送</span><span>{timeLabel(item.sentAt)}</span></div>
+                <button className="primary wide" onClick={() => open(item.studentId, item.date)}>
+                  {item.status === "已发送" ? "查看发送记录" : "查看并补发"}
+                </button>
+                <button className="text-button centered" onClick={() => open(item.studentId, item.date, "record")}>
+                  编辑反馈记录
+                </button>
+              </section>
+            )}
           </div>
         ))}
         {!list.length && (
@@ -374,37 +393,6 @@ export function HistoryPage() {
           />
         )}
       </section>
-      {f && (
-        <section className="surface message-panel">
-          <h2>{f.date} 的反馈</h2>
-          {f.date !== today() && (
-            <p className="historical-note">历史反馈 · 所属日期保持 {f.date}</p>
-          )}
-          <div className="message-content">
-            {f.text || "尚未生成文案，请进入记录页补充。"}
-          </div>
-          <div className="metadata-row">
-            <span>更新时间</span>
-            <span>{timeLabel(f.updatedAt)}</span>
-          </div>
-          <div className="metadata-row">
-            <span>实际发送</span>
-            <span>{timeLabel(f.sentAt)}</span>
-          </div>
-          <button
-            className="primary wide"
-            onClick={() => open(f.studentId, f.date)}
-          >
-            {f.status === "已发送" ? "查看发送记录" : "查看并补发"}
-          </button>
-          <button
-            className="text-button centered"
-            onClick={() => open(f.studentId, f.date, "record")}
-          >
-            编辑反馈记录
-          </button>
-        </section>
-      )}
     </div>
   );
 }
