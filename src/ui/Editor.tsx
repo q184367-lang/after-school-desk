@@ -182,7 +182,7 @@ export function Editor({
     const controller = new AbortController();
     request.current = controller;
     const snapshot = JSON.stringify(f),
-      timer = setTimeout(() => controller.abort(), 18000);
+      timer = setTimeout(() => controller.abort(), 35000);
     setBusy(true);
     try {
       const response = await fetch("/api/polish", {
@@ -207,7 +207,7 @@ export function Editor({
         notify("记录已更新，已丢弃本次 AI 结果");
         return;
       }
-      if (put(readyDraft(f, result.text))) notify("润色已生成，请重新核对事实");
+      if (put(readyDraft(f, result.text))) notify(`${result.model === "qwen-plus" ? "千问 Plus（备用）" : result.model === "qwen-flash" ? "千问 Flash" : "AI"} 润色已生成，请核对事实`);
     } catch {
       if (!controller.signal.aborted || request.current === controller)
         notify("AI 暂不可用，已保留原文，基础反馈仍可使用");

@@ -51,6 +51,16 @@ export function Home() {
         <h1>今日工作台</h1>
         <span>{active.length} 位学生</span>
       </div>
+      <p className="xiaofu-intro">让晚托老师少写反馈，多关注学生</p>
+      <div className="xiaofu-stats" aria-label="今日概览">
+        <div><span>今日进度</span><strong>{sent}/{active.length}</strong><small>实际已发送</small></div>
+        <div><span>常用学生</span><strong>{active.length}</strong><small>当前在托</small></div>
+      </div>
+      {next && (
+        <button className="primary wide xiaofu-start" onClick={() => open(next.id)}>
+          生成今日反馈 · {next.name}
+        </button>
+      )}
       <div className="growth-entry-links">
         <button onClick={() => navigate("growth")}>
           学生成长记录
@@ -130,11 +140,6 @@ export function Home() {
           />
         )}
       </section>
-      {next && (
-        <button className="primary wide" onClick={() => open(next.id)}>
-          继续处理 {next.name}
-        </button>
-      )}
       <p className="footnote">
         <Check size={14} /> 本机保存 · 未云端同步
       </p>

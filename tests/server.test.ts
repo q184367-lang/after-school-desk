@@ -58,6 +58,28 @@ it("AI 配置后，拒绝无授权和格式错误的调用", async () => {
 });
 
 import { vi } from "vitest";
+it("主模型暂不可用时使用千问备用模型并返回来源", async () => {
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, { AI_ACCESS_TOKEN: "test-only", AI_API_KEY: "test-secret", AI_BASE_URL: "https://example.invalid/v1", AI_MODEL: "qwen-flash", AI_BACKUP_MODEL: "qwen-plus" });
+  const calls: any[] = [];
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    if (!String(input).startsWith("https://example.invalid")) return originalFetch(input, init);
+    calls.push(JSON.parse(String(init?.body)));
+    return calls.length === 1 ? new Response("busy", { status: 503 }) : Response.json({ choices: [{ message: { content: "虚拟同学家长您好，作业情况尚未核实。" } }] });
+  });
+  try {
+    await withServer(async (url) => {
+      const response = await originalFetch(url + "/api/polish", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer test-only" }, body: JSON.stringify({ name: "虚拟同学", feedback: { date: "2026-11-04", record: { homework: "未核实" } }, style: "自然亲切", emoji: false }) });
+      expect(response.status).toBe(200);
+      expect((await response.json()).model).toBe("qwen-plus");
+      expect(calls.map((call) => call.model)).toEqual(["qwen-flash", "qwen-plus"]);
+      expect(calls.every((call) => call.enable_thinking === false)).toBe(true);
+    });
+  } finally {
+    spy.mockRestore();
+    for (const k of ["AI_ACCESS_TOKEN", "AI_API_KEY", "AI_BASE_URL", "AI_MODEL", "AI_BACKUP_MODEL"]) delete process.env[k];
+  }
+});
 it("AI 适配器只发送观察记录，返回正文且不泄漏密钥", async () => {
   const originalFetch = globalThis.fetch;
   Object.assign(process.env, {

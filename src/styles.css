@@ -1,4 +1,11 @@
 @import "tailwindcss";
+.xiaofu-intro { color: #737b88; margin: -10px 0 18px; }
+.xiaofu-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+.xiaofu-stats > div { display: flex; flex-direction: column; gap: 5px; padding: 16px 18px; border: 1px solid #d4eee1; border-radius: 18px; background: #effaf4; color: #267e55; }
+.xiaofu-stats > div:nth-child(2) { border-color: #f9e7c4; background: #fffaed; color: #a77116; }
+.xiaofu-stats strong { color: #18221e; font-size: 28px; line-height: 1.15; }
+.xiaofu-stats small { font-size: 12px; opacity: .8; }
+.xiaofu-start { margin-bottom: 20px; border-radius: 18px !important; min-height: 52px; }
 :root {
   font-family:
     -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
