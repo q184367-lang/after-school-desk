@@ -84,7 +84,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
             response_format: { type: 'json_object' },
           }),
           signal: controller.signal,
-          redirect: 'error',
+          // Workers support manual/follow, not error. Reject 3xx below without forwarding credentials.
+          redirect: 'manual',
         })
         if (!response.ok) {
           // Body cleanup must not turn a terminal HTTP error into a retry.

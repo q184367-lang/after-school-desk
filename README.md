@@ -41,6 +41,8 @@ npm run test:local
 
 结果页显示“Qwen Flash · 主模型”“Qwen Plus · 备用模型”或“模板生成”。来源随新记录保存；没有来源字段的旧记录仍可正常打开与编辑。
 
+AI 反馈可能出现老师未提供的细节。发送给家长前，请老师核对并修改内容；“未填写”的项目不应被解释为未完成。
+
 `POST /api/generate` 输入仍为 `{ record, preferences }`。成功响应保留 `positive / issue / suggestion / finalText`，增加 `source: 'ai'`、`model` 和可选 `usage: { inputTokens, outputTokens, totalTokens }`。失败响应包括 `code` 与安全错误说明，不回传上游错误正文或密钥。
 
 用量只对应成功响应，失败尝试也可能产生费用；总费用以百炼账单为准。本地模板不会调用模型。

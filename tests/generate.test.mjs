@@ -24,6 +24,7 @@ test('Flash returns validated feedback, model and usage using Beijing workspace 
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     calls.push({ url, ...JSON.parse(init.body) })
     assert.equal(init.headers.Authorization, 'Bearer test-only-key')
+    assert.equal(init.redirect, 'manual', 'Cloudflare supports manual/follow only; never forward the key on redirects')
     return success()
   })
   const response = await invoke()
@@ -57,7 +58,7 @@ for (const failure of [429, 500, 503, 'network', 'invalid', 'null', 'forbidden']
   })
 }
 
-for (const status of [400, 401, 403, 404]) {
+for (const status of [302, 400, 401, 403, 404]) {
   test(`upstream ${status} does not attempt backup or expose upstream body`, async (t) => {
     const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('secret upstream detail', { status }))
     const response = await invoke()
