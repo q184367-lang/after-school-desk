@@ -1,7 +1,7 @@
 import type { FeedbackPreferences, ParentFeedbackResponse, StudentDailyRecord } from '../types/feedback'
 import { generateFallbackFeedback } from './fallback'
 
-const TIMEOUT_MS = 12000
+const TIMEOUT_MS = 35000
 
 export async function generateParentFeedback(
   record: StudentDailyRecord,
@@ -21,7 +21,16 @@ export async function generateParentFeedback(
     })
 
     if (!response.ok) {
-      throw new Error(`Generate request failed: ${response.status}`)
+      const data = await response.json().catch(() => null)
+      const reasons: Record<string, string> = {
+        MISSING_API_KEY: '尚未配置千问 API 密钥',
+        MISSING_WORKSPACE_ID: '尚未配置北京业务空间',
+        MODEL_AUTH_ERROR: '千问密钥或模型访问权限无效',
+        MODEL_REQUEST_ERROR: '千问接口配置有误',
+        MODELS_UNAVAILABLE: '千问主备模型暂不可用',
+        INVALID_INPUT: '学生记录格式不正确',
+      }
+      return { ...generateFallbackFeedback(record, preferences), fallbackReason: reasons[data?.code] || 'AI 服务暂不可用' }
     }
 
     const data = await response.json()
@@ -31,10 +40,7 @@ export async function generateParentFeedback(
 
     return { ...data, source: 'ai' }
   } catch (error) {
-    if (import.meta.env.DEV) {
-      console.info('Using local feedback fallback.', error)
-    }
-    return generateFallbackFeedback(record, preferences)
+    return { ...generateFallbackFeedback(record, preferences), fallbackReason: error instanceof Error && error.name === 'AbortError' ? 'AI 请求超时' : 'AI 服务暂不可用' }
   } finally {
     window.clearTimeout(timeout)
   }

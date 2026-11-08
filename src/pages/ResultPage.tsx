@@ -86,7 +86,10 @@ export function ResultPage({
             </p>
             <p className="mt-1 text-xs text-slate-400">今日学习反馈</p>
             {feedback.source === 'fallback' ? (
-              <p className="mt-1 text-xs text-amber-600">本地保障模式 · 可正常编辑和保存</p>
+              <p className="mt-1 text-xs text-amber-600">模板生成 · {feedback.fallbackReason || '本地模板'} · 可正常编辑和保存</p>
+            ) : null}
+            {feedback.source === 'ai' && feedback.model ? (
+              <p className="mt-1 text-xs text-emerald-700">{feedback.model === 'qwen-plus' ? 'Qwen Plus · 备用模型' : 'Qwen Flash · 主模型'}</p>
             ) : null}
           </div>
         </div>

@@ -1,126 +1,76 @@
-# 小辅 AI
+# 小辅 AI · 千问本地测试版
 
-面向晚托班老师的手机端 AI 家长反馈工具。老师填写学生当天情况后，系统生成一段可以直接发给家长的今日学习反馈。
+面向晚托老师的手机端家长反馈工具。保留草稿恢复、常用学生、今日进度、快捷填写、长度/语气偏好、反馈编辑、复制分享、历史编辑删除和保存继续下一位。
 
-当前版本支持草稿自动恢复、常用学生快捷选择、今日处理进度、常用问题快捷填写、反馈长度和语气偏好、反馈内容修改、系统分享、历史反馈编辑和删除、保存状态提示，以及保存并继续下一位学生。偏好、学生和记录都保存在当前手机浏览器中。
+本次仅在 `codex/qwen-test` 分支测试，没有发布线上。原版备份标签：`backup/pre-qwen-20261109`（`f7475a6`）。
 
-## 本地运行
+## 配置千问
 
-```bash
-npm install
-npm run dev
+要求 Node.js 24+；新环境使用 `npm ci` 安装依赖。
+在项目根目录 `.dev.vars` 填入（格式参考 `.env.example`）：
+
+```dotenv
+DASHSCOPE_API_KEY=重新创建的通用API密钥
+DASHSCOPE_WORKSPACE_ID=北京地域业务空间ID
 ```
 
-打开终端里显示的本地地址即可预览。手机使用建议部署到 Cloudflare Pages 后用 Safari 打开公网链接。
+`.dev.vars` 已被 Git 忽略。不要将密钥写入前端、截图、日志或聊天。此前暴露的密钥应在百炼撤销，本项目不会代替你撤销云端密钥。
 
-如果要在本地同时调试 Pages Functions，先构建前端，再使用 Wrangler：
+- [创建通用 API Key](https://bailian.console.aliyun.com/model/settings/api-key)
+- [官方首次调用说明与业务空间入口](https://help.aliyun.com/zh/model-studio/first-api-call-to-qwen)
+- 服务端构造北京地址：`https://业务空间ID.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions`。
+- 业务空间需要同时具备 `qwen-flash` 和 `qwen-plus` 访问权限。
 
-```bash
+## 启动完整本地测试版
+
+```powershell
 npm run cf:build
-npx wrangler pages dev dist
+npm run test:local
 ```
 
-本地函数密钥可以放在 `.dev.vars`，该文件已被 `.gitignore` 忽略：
+打开 http://127.0.0.1:8788 。更改 `.dev.vars` 后重启本地服务；代码修改后重新构建并重启。
 
-```bash
-DEEPSEEK_API_KEY=你的 DeepSeek API Key
-```
+`npm run dev` 仅提供 Vite 前端，不包含 `/api/generate` 后端，不能据此验证真实 AI。`cf:build` 使用 Wrangler 的 `--outdir` 构建目录格式的 `dist/_worker.js`，避免旧 `--outfile` 的 multipart 输出被当作 JavaScript。
 
-## DeepSeek API Key
+## 模型与失败处理
 
-不要把 API Key 写进前端代码或提交到仓库。
+1. 默认 `qwen-flash`，关闭思考模式。
+2. 网络错误、15秒超时、408/429/5xx、无效或不合规反馈，切换 `qwen-plus` 一次，也关闭思考。
+3. 密钥/业务空间未配置、认证失败、请求参数错误，不尝试备用模型。
+4. 两模型都失败，前端使用本地模板；前端总等待上限35秒。
 
-本地参考 `.env.example`：
+结果页显示“Qwen Flash · 主模型”“Qwen Plus · 备用模型”或“模板生成”。来源随新记录保存；没有来源字段的旧记录仍可正常打开与编辑。
 
-```bash
-DEEPSEEK_API_KEY=
-```
+`POST /api/generate` 输入仍为 `{ record, preferences }`。成功响应保留 `positive / issue / suggestion / finalText`，增加 `source: 'ai'`、`model` 和可选 `usage: { inputTokens, outputTokens, totalTokens }`。失败响应包括 `code` 与安全错误说明，不回传上游错误正文或密钥。
 
-Cloudflare Pages 部署时，在项目设置里添加 Secret：
+用量只对应成功响应，失败尝试也可能产生费用；总费用以百炼账单为准。本地模板不会调用模型。
 
-1. 进入 Cloudflare Dashboard。
-2. 打开 Workers & Pages，选择当前 Pages 项目。
-3. 进入 Settings。
-4. 找到 Environment variables。
-5. 新增变量 `DEEPSEEK_API_KEY`，类型选择 Secret，值填写你的 DeepSeek API Key。
+## 验证
 
-前端只会请求 `/api/generate`。如果没有配置 Key、网络失败或模型返回异常，页面会自动使用本地 Fallback 生成反馈，产品不会中断。
-
-## 构建
-
-```bash
-npm run build
-```
-
-构建产物在 `dist` 目录。
-
-如果要同时构建 Cloudflare Pages Functions：
-
-```bash
-npm run cf:build
-```
-
-完整检查：
-
-```bash
+```powershell
+npm test
 npm run lint
 npm run cf:functions:check
+npm run cf:build
+```
+
+保持本地服务运行，在另一个终端执行：
+
+```powershell
+$env:QA_BASE_URL='http://127.0.0.1:8788/'
 npm run qa:mobile
+npm run qa:qwen
+npm run test:live
 ```
 
-运行 `qa:mobile` 前需保持本地开发服务处于运行状态。测试会覆盖 375px～430px 手机宽度下的核心操作流程。
+- 两个 UI 检查使用独立浏览器和模拟接口，不消耗额度：覆盖375～430px手机、桌面、草稿刷新、编辑保存、复制分享、分享取消、历史兼容与模型来源。
+- 浏览器检查默认使用 `C:\Program Files\Google\Chrome\Application\chrome.exe`。
+- `test:live` 发送一条匿名示例，输出实际模型、用量和反馈；失败返回非零退出码。通常调用 Flash，符合降级条件时最多再调用一次 Plus。这是实际接口验证，与模拟测试分开。
 
-## 部署到 Cloudflare Pages
+## 数据与回退
 
-推荐配置：
+学生、记录和草稿仍保存在当前浏览器，未改变存储键或清空数据。不同域名/端口不共享数据，本地测试地址看不到线上记录属于正常情况。原有40条记录/40名学生限制保留，数据治理留待后续合并。
 
-- Framework preset: Vite
-- Build command: `npm run cf:build`
-- Build output directory: `dist`
-- Functions: 已由 `npm run cf:build` 编译到 `dist/_worker.js`
-- Compatibility date: `2026-09-06`
+回退：停止测试服务，确认工作区干净后执行 `git switch main` 并重新构建原版。测试提交保留在 `codex/qwen-test`；也可从备份标签创建恢复分支。不要使用 `git reset --hard` 清除未保存修改。
 
-部署完成后，Cloudflare Pages 会同时托管静态前端和 `/api/generate` 后端代理。
-
-## 命令行部署
-
-如果本机已经登录 Cloudflare，或已经设置 `CLOUDFLARE_API_TOKEN`，可以直接运行：
-
-```bash
-npm run cf:deploy
-```
-
-如果命令提示缺少 Cloudflare 凭据，需要先在系统环境变量里设置：
-
-```bash
-CLOUDFLARE_API_TOKEN=你的 Cloudflare API Token
-CLOUDFLARE_ACCOUNT_ID=你的 Cloudflare Account ID
-```
-
-然后重新执行部署命令。
-
-## 纯静态部署兜底
-
-如果部署平台不支持 Cloudflare Pages Functions，也可以只部署 `dist`。这时真实 AI 请求会失败，但前端会自动进入 Fallback 模式，仍然可以完成“输入、生成、复制”的演示闭环。
-
-## 手机添加到主屏幕
-
-iPhone Safari：
-
-1. 用 Safari 打开 Cloudflare Pages 公网地址。
-2. 点击底部分享按钮。
-3. 选择“添加到主屏幕”。
-4. 名称保留“小辅 AI”。
-5. 从主屏幕打开后，会以接近 App 的 standalone 模式运行。
-
-## 演示流程
-
-1. 打开“小辅 AI”。
-2. 点击“生成今日反馈”。
-3. 点击“使用示例”或手动填写学生情况。
-4. 点击“AI 生成家长反馈”。
-5. 等待“正在整理今日学习情况……”。
-6. 点击“分享给家长”或“复制反馈”。
-7. 点击“保存并继续下一位”，继续处理尚未完成的常用学生。
-
-核心目标是第一版稳定可用：能打开、能输入、能生成、能复制，AI 失败也能继续使用。
+本次仅监听本机，未部署。上线前仍需验证服务端函数、部署密钥和访问控制；纯静态托管只能使用模板。

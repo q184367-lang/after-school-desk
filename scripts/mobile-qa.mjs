@@ -35,6 +35,10 @@ await context.addInitScript(() => {
   })
 })
 const page = await context.newPage()
+// Deterministic workflow test; real model verification is a separate opt-in command.
+await page.route('**/api/generate', (route) => route.fulfill({
+  status: 503, contentType: 'application/json', body: JSON.stringify({ code: 'MISSING_API_KEY' }),
+}))
 const consoleErrors = []
 const networkErrors = []
 page.on('console', (message) => {
@@ -58,10 +62,16 @@ await page.getByText('请输入学生姓名').waitFor()
 await page.getByRole('button', { name: '使用示例' }).click()
 await page.getByRole('button', { name: '简短', exact: true }).click()
 await page.getByRole('button', { name: '客观', exact: true }).click()
+await page.waitForFunction(() => JSON.parse(localStorage.getItem('xiaofu-ai-daily-draft') || '{}').name === '张三')
+await page.reload({ waitUntil: 'networkidle' })
+await page.getByRole('button', { name: /继续上次填写/ }).click()
+if ((await page.getByPlaceholder('请输入学生姓名').inputValue()) !== '张三') {
+  throw new Error('Draft did not survive reload.')
+}
 await page.screenshot({ path: `${outputDir}/input-390.png`, fullPage: true })
 await page.getByRole('button', { name: 'AI 生成家长反馈' }).click()
 await page.getByRole('button', { name: '复制反馈' }).waitFor({ timeout: 15000 })
-await page.getByText('本地保障模式 · 可正常编辑和保存').waitFor()
+await page.getByText(/模板生成/).waitFor()
 const generatedFeedback = await page.getByLabel('反馈内容').inputValue()
 const editedFeedback = `${generatedFeedback} 已由老师确认。`
 await page.getByLabel('反馈内容').fill(editedFeedback)

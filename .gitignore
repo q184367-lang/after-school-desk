@@ -8,10 +8,15 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+.wrangler/
 dist
 dist-ssr
 *.local
 .dev.vars
+.dev.vars.*
+.env
+.env.*
+!.env.example
 .openai/*.tgz
 artifacts/
 

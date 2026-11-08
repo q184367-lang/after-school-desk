@@ -43,9 +43,14 @@ export type ParentFeedbackResponse = {
   suggestion: string
   finalText: string
   source?: 'ai' | 'fallback'
+  model?: 'qwen-flash' | 'qwen-plus'
+  usage?: { inputTokens: number; outputTokens: number; totalTokens: number }
+  fallbackReason?: string
 }
 
 export type SavedFeedbackRecord = {
+  source?: ParentFeedbackResponse['source']
+  model?: ParentFeedbackResponse['model']
   id: string
   name: string
   grade: Grade

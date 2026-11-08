@@ -5,12 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node --import ./scripts/test-register.mjs --test tests/*.test.mjs",
+    "test:local": "wrangler pages dev dist --ip 127.0.0.1 --port 8788",
+    "test:live": "node scripts/live-qwen-check.mjs",
     "build": "tsc -b && vite build",
-    "cf:build": "npm run build && wrangler pages functions build functions --outfile dist/_worker.js --output-routes-path dist/_routes.json --compatibility-date 2026-09-06",
+    "cf:build": "npm run build && wrangler pages functions build functions --outdir dist/_worker.js --output-routes-path dist/_routes.json --compatibility-date 2026-09-06",
     "cf:deploy": "npm run cf:build && wrangler pages deploy dist --project-name xiaofu-ai-demo --branch main",
     "cf:functions:check": "tsc --ignoreConfig --noEmit --skipLibCheck --types @cloudflare/workers-types --moduleResolution bundler --module esnext --target es2023 --lib ES2023 functions/api/generate.ts",
     "lint": "oxlint",
     "qa:mobile": "node scripts/mobile-qa.mjs",
+    "qa:qwen": "node scripts/qwen-ui-qa.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

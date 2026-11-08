@@ -9,18 +9,21 @@ import type {
 } from '../../src/types/feedback'
 
 type Env = {
-  DEEPSEEK_API_KEY?: string
+  DASHSCOPE_API_KEY?: string
+  DASHSCOPE_WORKSPACE_ID?: string
 }
 
-type DeepSeekResponse = {
+type QwenResponse = {
   choices?: Array<{
     message?: {
       content?: string
     }
   }>
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }
 }
 
-const MODEL_TIMEOUT_MS = 10000
+const MODEL_TIMEOUT_MS = 15000
+const MODELS = ['qwen-flash', 'qwen-plus'] as const
 const MAX_TEXT_LENGTH = 160
 const MAX_REQUEST_BYTES = 5000
 const RATE_LIMIT_WINDOW_MS = 60_000
@@ -45,66 +48,75 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       return jsonResponse({ error: 'Too many requests' }, 429)
     }
 
-    if (!env.DEEPSEEK_API_KEY) {
-      return jsonResponse({ error: 'Missing DEEPSEEK_API_KEY' }, 503)
-    }
-
     const body = await safeJson(request)
     const record = body?.record
     const preferences = parsePreferences(body?.preferences)
 
     if (!isStudentDailyRecord(record) || !preferences) {
-      return jsonResponse({ error: 'Invalid student record' }, 400)
+      return jsonResponse({ code: 'INVALID_INPUT', error: '学生记录格式不正确' }, 400)
     }
 
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS)
-
-    const response = await fetch('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'deepseek-chat',
-        messages: [
-          {
-            role: 'system',
-            content: PARENT_FEEDBACK_SYSTEM_PROMPT,
-          },
-          {
-            role: 'user',
-            content: buildParentFeedbackUserPrompt(record, preferences),
-          },
-        ],
-        temperature: 0.4,
-        max_tokens: 500,
-        response_format: {
-          type: 'json_object',
-        },
-      }),
-      signal: controller.signal,
-    })
-
-    clearTimeout(timeout)
-
-    if (!response.ok) {
-      return jsonResponse({ error: 'Model request failed' }, 502)
+    const apiKey = env.DASHSCOPE_API_KEY?.trim()
+    if (!apiKey) {
+      return jsonResponse({ code: 'MISSING_API_KEY', error: '尚未配置千问 API 密钥' }, 503)
     }
-
-    const data = (await response.json()) as DeepSeekResponse
-    const content = data.choices?.[0]?.message?.content
-    const parsed = parseFeedbackJson(content)
-
-    if (!parsed || hasForbiddenWords(parsed)) {
-      return jsonResponse({ error: 'Invalid model response' }, 502)
+    const workspaceId = env.DASHSCOPE_WORKSPACE_ID?.trim()
+    if (!workspaceId || !/^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(workspaceId)) {
+      return jsonResponse({ code: 'MISSING_WORKSPACE_ID', error: '请配置北京地域的业务空间 ID' }, 503)
     }
-
-    return jsonResponse(parsed)
+    const endpoint = `https://${workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions`
+    for (const model of MODELS) {
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS)
+      try {
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            enable_thinking: false,
+            messages: [
+              { role: 'system', content: PARENT_FEEDBACK_SYSTEM_PROMPT },
+              { role: 'user', content: buildParentFeedbackUserPrompt(record, preferences) },
+            ],
+            temperature: 0.4,
+            max_tokens: 500,
+            response_format: { type: 'json_object' },
+          }),
+          signal: controller.signal,
+          redirect: 'error',
+        })
+        if (!response.ok) {
+          // Body cleanup must not turn a terminal HTTP error into a retry.
+          await response.body?.cancel().catch(() => {})
+          if (response.status === 401 || response.status === 403) {
+            return jsonResponse({ code: 'MODEL_AUTH_ERROR', error: '千问密钥或模型访问权限无效' }, 502)
+          }
+          if (response.status !== 429 && response.status !== 408 && response.status < 500) {
+            return jsonResponse({ code: 'MODEL_REQUEST_ERROR', error: '千问请求配置有误，请检查业务空间和模型权限' }, 400)
+          }
+          continue
+        }
+        const data = (await response.json()) as QwenResponse | null
+        const parsed = parseFeedbackJson(data?.choices?.[0]?.message?.content)
+        if (!parsed || hasForbiddenWords(parsed)) continue
+        return jsonResponse({ ...parsed, source: 'ai', model, usage: parseUsage(data?.usage) })
+      } catch {
+        // Network failures, timeouts and malformed upstream responses try the next model.
+      } finally {
+        clearTimeout(timeout)
+      }
+    }
+    return jsonResponse({ code: 'MODELS_UNAVAILABLE', error: '千问主备模型暂不可用，已使用本地模板' }, 502)
   } catch {
     return jsonResponse({ error: 'Generate request failed' }, 502)
   }
+}
+
+function parseUsage(usage: QwenResponse['usage']) {
+  if (!usage || ![usage.prompt_tokens, usage.completion_tokens, usage.total_tokens]
+    .every((value) => typeof value === 'number' && Number.isFinite(value) && value >= 0)) return undefined
+  return { inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens, totalTokens: usage.total_tokens }
 }
 
 function corsHeaders() {
@@ -180,7 +192,7 @@ function allowRequest(request: Request) {
 }
 
 function parseFeedbackJson(content: string | undefined): ParentFeedbackResponse | null {
-  if (!content) {
+  if (typeof content !== 'string' || !content) {
     return null
   }
 
@@ -216,11 +228,12 @@ function isStudentDailyRecord(value: unknown): value is StudentDailyRecord {
     typeof record.name === 'string' &&
     record.name.trim().length > 0 &&
     record.name.length <= 20 &&
-    typeof record.grade === 'string' &&
-    typeof record.homework === 'object' &&
+    ['一年级', '二年级', '三年级', '四年级', '五年级', '六年级'].includes(record.grade) &&
+    Boolean(record.homework) && typeof record.homework === 'object' &&
+    ['数学', '语文', '英语'].every((subject) => ['', '已完成', '部分完成', '未完成'].includes(record.homework[subject as keyof typeof record.homework])) &&
     typeof record.mainProblem === 'string' &&
     record.mainProblem.length <= 60 &&
-    typeof record.performance === 'string' &&
+    ['优秀', '良好', '一般', '需关注'].includes(record.performance) &&
     typeof record.notes === 'string' &&
     record.notes.length <= 300 &&
     errorCountIsValid

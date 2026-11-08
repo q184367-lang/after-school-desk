@@ -96,6 +96,8 @@ function App() {
       grade: record.grade,
       generatedAt: record.generatedAt || new Date().toISOString(),
       finalText: feedback.finalText,
+      source: feedback.source,
+      model: feedback.model,
       details: toDailyInput(record),
     }
   }, [feedback, record])
@@ -190,7 +192,7 @@ function App() {
       generatedAt: savedRecord.generatedAt,
       finalText: savedRecord.finalText,
     })
-    setFeedback({ positive: '', issue: '', suggestion: '', finalText: savedRecord.finalText })
+    setFeedback({ positive: '', issue: '', suggestion: '', finalText: savedRecord.finalText, source: savedRecord.source, model: savedRecord.model })
     setIsViewingSaved(true)
     setView('result')
   }
