@@ -34,6 +34,22 @@ async function review(page: Page) {
     page.getByRole("button", { name: "标记已发送并下一位", exact: true }),
   ).toBeEnabled();
 }
+test("AI 未填写或填错访问口令时给出具体提示并保留原文", async ({ page }) => {
+  await page.goto("/");
+  await first(page);
+  await page.getByLabel("具体事件").fill("数学题已订正");
+  await generate(page);
+  const before = await page.getByLabel("反馈文案").inputValue();
+  await page.getByRole("button", { name: "AI 润色", exact: true }).click();
+  await expect(page.getByText("请先填写服务访问口令，再使用 AI 润色")).toBeVisible();
+  await page.getByLabel("AI服务访问口令").fill("wrong-token");
+  await page.route("**/api/polish", (route) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "服务访问口令不正确" }) }));
+  const requested = page.waitForResponse((response) => response.url().endsWith("/api/polish"));
+  await page.getByRole("button", { name: "AI 润色", exact: true }).click();
+  expect((await requested).status()).toBe(401);
+  await expect(page.getByText("服务访问口令不正确，请检查后重试")).toBeVisible();
+  await expect(page.getByLabel("反馈文案")).toHaveValue(before);
+});
 test("填写后直接复制、标记并下一位，无独立审核和勾选", async ({ page }) => {
   await page.goto("/");
   await first(page);
@@ -201,6 +217,7 @@ test("AI失败保留原文、保存失败不会进入复制页", async ({ page }
   const text = await page.getByLabel("反馈文案").inputValue();
   await page.locator(".original-record>summary").click();
   await expect(page.locator(".review-more")).toHaveAttribute("open", "");
+  await page.getByLabel("AI服务访问口令").fill("测试口令");
   await page.getByRole("button", { name: "AI 润色", exact: true }).click();
   await expect(page.getByLabel("反馈文案")).toHaveValue(text);
   await page

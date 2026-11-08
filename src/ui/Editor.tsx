@@ -178,6 +178,14 @@ export function Editor({
     }
   };
   const polish = async () => {
+    if (!token.trim()) {
+      notify("请先填写服务访问口令，再使用 AI 润色");
+      return;
+    }
+    if (!/^[\x21-\x7e]+$/.test(token.trim())) {
+      notify("服务访问口令不正确，请检查后重试");
+      return;
+    }
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -189,7 +197,7 @@ export function Editor({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${token.trim()}`,
         },
         body: JSON.stringify({
           name: student.name,
@@ -199,6 +207,14 @@ export function Editor({
         }),
         signal: controller.signal,
       });
+      if (response.status === 401 || response.status === 403) {
+        notify("服务访问口令不正确，请检查后重试");
+        return;
+      }
+      if (response.status === 503) {
+        notify("AI 服务尚未配置，请检查服务端配置");
+        return;
+      }
       if (!response.ok) throw Error("不可用");
       const result = await response.json();
       if (typeof result.text !== "string" || !result.text.trim())
@@ -608,6 +624,7 @@ export function Editor({
                     value={token}
                     onChange={(e) => setToken(e.target.value)}
                   />
+                  <span className="muted">本机测试请打开“访问口令.txt”，复制口令粘贴到这里。</span>
                 </label>
                 <div className="draft-actions">
                   <button onClick={polish}>
