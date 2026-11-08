@@ -71,12 +71,6 @@ export function Home() {
           <ChevronRight size={15} />
         </button>
       </div>
-      <div className="progress-summary">
-        <span>
-          已发送 <b>{sent}</b> / {active.length}
-        </span>
-        <progress value={sent} max={active.length || 1} />
-      </div>
       {sent < active.length && (
         <button className="reminder" onClick={() => setFilter("未完成")}>
           <span>还有 {active.length - sent} 份反馈待完成</span>
