@@ -61,7 +61,7 @@ test("真实浏览器→教师认证→SQLite保存读取，AI失败降级且保
     .click();
   await page.getByLabel("具体事件").fill("阅读时漏读一句，提醒后补读");
   await page
-    .getByRole("button", { name: "生成反馈，去复制", exact: true })
+    .getByRole("button", { name: "AI 生成反馈", exact: true })
     .click();
   await page
     .locator("header")

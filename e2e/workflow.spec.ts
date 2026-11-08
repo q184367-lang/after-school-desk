@@ -25,7 +25,7 @@ async function first(page: Page) {
 }
 async function generate(page: Page) {
   await page
-    .getByRole("button", { name: "生成反馈，去复制", exact: true })
+    .getByRole("button", { name: "AI 生成反馈", exact: true })
     .click();
   await expect(page.getByRole("textbox", { name: "反馈文案" })).toBeVisible();
 }
@@ -258,7 +258,7 @@ test("AI失败保留原文、保存失败不会进入复制页", async ({ page }
     };
   });
   await page
-    .getByRole("button", { name: "生成反馈，去复制", exact: true })
+    .getByRole("button", { name: "AI 生成反馈", exact: true })
     .click();
   await expect(page.getByRole("alert")).toContainText("保存失败");
   await expect(page.getByLabel("具体事件")).toBeVisible();
@@ -397,7 +397,7 @@ test("未收到同步事件时也拒绝覆盖其他标签页写入，损坏数�
   });
   await expect(page.getByRole("alert")).toContainText("无法读取");
   await expect(
-    page.getByRole("button", { name: "生成反馈，去复制" }),
+    page.getByRole("button", { name: "AI 生成反馈" }),
   ).toBeDisabled();
   expect(
     await page.evaluate(() =>

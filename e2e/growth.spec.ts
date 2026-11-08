@@ -85,7 +85,7 @@ test("积分保存8/10、NA分母、刷新修改无重复且不带入每日文�
   expect(scores[0].audit).toHaveLength(1);
   expect(scores[0].homeworkScore).toBeNull();
   await page
-    .getByRole("button", { name: "生成反馈，去复制", exact: true })
+    .getByRole("button", { name: "AI 生成反馈", exact: true })
     .click();
   expect(await page.getByLabel("反馈文案").inputValue()).not.toMatch(
     /内部|积分|得分率|4\/6/,

@@ -534,9 +534,9 @@ export function Editor({
               disabled={locked || busy || readOnly}
               onClick={generateAI}
             >
-              {busy ? "AI 生成中…" : "生成反馈，去复制"}
+              {busy ? "AI 正在生成反馈…" : "AI 生成反馈"}
             </button>
-            <p>生成不代表已发送</p>
+            <p>点击后立即使用 AI 生成，生成不代表已发送</p>
           </div>
         </>
       )}
