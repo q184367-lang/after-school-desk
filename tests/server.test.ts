@@ -59,6 +59,28 @@ it("AI 配置后，拒绝无授权和格式错误的调用", async () => {
 });
 
 import { vi } from "vitest";
+it("润色请求传入教师修改的草稿，但不传内部积分", async () => {
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, { AI_ACCESS_TOKEN: "test-only", AI_API_KEY: "test-secret", AI_BASE_URL: "https://example.invalid/v1", AI_MODEL: "qwen-flash" });
+  let sent: any;
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    if (!String(input).startsWith("https://example.invalid")) return originalFetch(input, init);
+    sent = JSON.parse(String(init?.body));
+    return Response.json({ choices: [{ message: { content: "润色结果" } }] });
+  });
+  try {
+    await withServer(async (url) => {
+      const response = await originalFetch(url + "/api/polish", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer test-only" }, body: JSON.stringify({ name: "虚拟同学", feedback: { date: "2026-11-04", record: { homework: "未核实" }, text: "老师修改过的反馈", score: 99 }, operation: "polish", style: "自然亲切", emoji: false }) });
+      expect(response.status).toBe(200);
+      const context = JSON.parse(sent.messages[1].content);
+      expect(context.draft).toBe("老师修改过的反馈");
+      expect(context.score).toBeUndefined();
+    });
+  } finally {
+    spy.mockRestore();
+    for (const k of ["AI_ACCESS_TOKEN", "AI_API_KEY", "AI_BASE_URL", "AI_MODEL"]) delete process.env[k];
+  }
+});
 it("本机自动会话只允许本机同源请求，跨站请求仍被拒绝", async () => {
   Object.assign(process.env, { LOCAL_AUTO_AUTH: "true", AI_ACCESS_TOKEN: "test-only", AI_API_KEY: "test-secret", AI_BASE_URL: "https://example.invalid/v1", AI_MODEL: "qwen-flash" });
   const originalFetch = globalThis.fetch;

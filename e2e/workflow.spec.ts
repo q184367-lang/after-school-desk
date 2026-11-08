@@ -34,6 +34,34 @@ async function review(page: Page) {
     page.getByRole("button", { name: "标记已发送并下一位", exact: true }),
   ).toBeEnabled();
 }
+test("首次点击直接生成 AI 文案，随后润色使用修改后的文案", async ({ page }) => {
+  const operations: any[] = [];
+  await page.route("**/api/polish", async (route) => {
+    const body = route.request().postDataJSON();
+    operations.push(body);
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ model: "qwen-flash", text: body.operation === "generate" ? "AI生成的反馈" : "AI润色后的反馈" }) });
+  });
+  await page.goto("/");
+  await first(page);
+  await page.getByLabel("具体事件").fill("测试观察");
+  await generate(page);
+  await expect(page.getByLabel("反馈文案")).toHaveValue("AI生成的反馈");
+  await expect(page.getByText("AI 生成", { exact: true })).toBeVisible();
+  await page.getByLabel("反馈文案").fill("老师修改过的反馈");
+  await page.getByRole("button", { name: "AI 润色", exact: true }).click();
+  await expect(page.getByLabel("反馈文案")).toHaveValue("AI润色后的反馈");
+  expect(operations.map((o) => o.operation)).toEqual(["generate", "polish"]);
+  expect(operations[1].feedback.text).toBe("老师修改过的反馈");
+});
+test("首次生成 AI 失败时使用清楚标识的本地模板", async ({ page }) => {
+  await page.route("**/api/polish", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+  await page.goto("/");
+  await first(page);
+  await page.getByLabel("具体事件").fill("数学题已订正");
+  await generate(page);
+  await expect(page.getByLabel("反馈文案")).toHaveValue(/数学题已订正/);
+  await expect(page.getByText("本地模板", { exact: true })).toBeVisible();
+});
 test("自动连接失败或访问口令错误时给出具体提示并保留原文", async ({ page }) => {
   await page.goto("/");
   await first(page);

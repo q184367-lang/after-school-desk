@@ -48,6 +48,7 @@ export interface Feedback {
   generatedFrom?: string;
   previousDraft?: { text: string; source?: string };
   copiedAt?: string | null;
+  draftSource?: "ai" | "template";
 }
 export interface Data {
   version: 1;

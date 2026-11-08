@@ -74,7 +74,7 @@ export function Editor({
   const latest = useRef(f),
     request = useRef<AbortController | null>(null);
   latest.current = f;
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => () => { request.current?.abort(); request.current = null; }, []);
   if (!student)
     return (
       <div className="page">
@@ -97,7 +97,7 @@ export function Editor({
       notify(String(e));
     }
   };
-  const generate = () => {
+  const generateTemplate = () => {
     if (!confirmLeave()) return;
     try {
       let text = template(
@@ -111,6 +111,7 @@ export function Editor({
       if (
         put({
           ...readyDraft(f, text),
+          draftSource: "template",
           generationCount: (f.generationCount || 0) + 1,
         })
       ) {
@@ -120,6 +121,49 @@ export function Editor({
     } catch (e) {
       notify(String(e));
     }
+  };
+  const generateAI = async () => {
+    if (!confirmLeave()) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const signature = (value: Feedback) => JSON.stringify({ ...value, updatedAt: undefined });
+    const snapshot = signature(f);
+    const timeout = setTimeout(() => controller.abort(), 35000);
+    setBusy(true);
+    let aiText = "";
+    let model = "";
+    try {
+      const response = await fetch("/api/polish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token.trim() && /^[\x21-\x7e]+$/.test(token.trim()) ? { Authorization: `Bearer ${token.trim()}` } : {}) },
+        body: JSON.stringify({ name: student.name, feedback: f, style, emoji: data.settings.emoji, operation: "generate", length }),
+        signal: controller.signal,
+      });
+      if (response.ok) {
+        const result = await response.json();
+        if (typeof result.text === "string" && result.text.trim()) { aiText = result.text; model = result.model; }
+      }
+    } catch {
+      // The offline template is used after timeout or network failure.
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (request.current !== controller) return;
+    setBusy(false);
+    if (signature(latest.current) !== snapshot) {
+      notify("记录已更新，已丢弃本次生成结果");
+      return;
+    }
+    try {
+      const current = latest.current;
+      const text = aiText || template(student.name, current, style, data.settings.emoji, current.generationCount || 0, length);
+      if (put({ ...readyDraft(current, text), draftSource: aiText ? "ai" : "template", generationCount: (current.generationCount || 0) + 1 })) {
+        setStage("review");
+        window.scrollTo(0, 0);
+        notify(aiText ? `${model === "qwen-plus" ? "千问 Plus（备用）" : "千问 Flash"} 已生成，请核对事实` : "AI 暂不可用，已使用本地模板，请核对事实");
+      }
+    } catch (e) { notify(String(e)); }
   };
   const editText = (text: string, manual = true) => {
     if (text === f.text) return;
@@ -200,6 +244,8 @@ export function Editor({
           feedback: f,
           style,
           emoji: data.settings.emoji,
+          operation: "polish",
+          length,
         }),
         signal: controller.signal,
       });
@@ -219,7 +265,7 @@ export function Editor({
         notify("记录已更新，已丢弃本次 AI 结果");
         return;
       }
-      if (put(readyDraft(f, result.text))) notify(`${result.model === "qwen-plus" ? "千问 Plus（备用）" : result.model === "qwen-flash" ? "千问 Flash" : "AI"} 润色已生成，请核对事实`);
+      if (put({ ...readyDraft(f, result.text), draftSource: "ai" })) notify(`${result.model === "qwen-plus" ? "千问 Plus（备用）" : result.model === "qwen-flash" ? "千问 Flash" : "AI"} 润色已生成，请核对事实`);
     } catch {
       if (!controller.signal.aborted || request.current === controller)
         notify("AI 暂不可用，已保留原文，基础反馈仍可使用");
@@ -486,9 +532,9 @@ export function Editor({
             <button
               className="primary wide"
               disabled={locked || busy || readOnly}
-              onClick={generate}
+              onClick={generateAI}
             >
-              生成反馈，去复制
+              {busy ? "AI 生成中…" : "生成反馈，去复制"}
             </button>
             <p>生成不代表已发送</p>
           </div>
@@ -501,6 +547,7 @@ export function Editor({
               <h2>{locked ? "发送记录" : "复制与发送"}</h2>
               <span>可直接编辑</span>
             </div>
+            {f.draftSource && <p className="muted">{f.draftSource === "ai" ? "AI 生成" : "本地模板"}</p>}
             <fieldset disabled={locked || busy || readOnly}>
               <div className="draft-options">
                 <label>
@@ -537,7 +584,7 @@ export function Editor({
               <button
                 type="button"
                 className="secondary wide"
-                onClick={generate}
+                onClick={generateTemplate}
               >
                 应用语气与篇幅
               </button>
@@ -552,7 +599,7 @@ export function Editor({
                 onChange={(e) => editText(e.target.value)}
               />
               <div className="draft-actions">
-                <button onClick={generate}>
+                <button onClick={generateTemplate}>
                   <RotateCcw size={16} />
                   {stale ? "更新草稿" : "换个说法"}
                 </button>
