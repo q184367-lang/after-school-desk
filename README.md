@@ -1,8 +1,8 @@
-# 小辅 AI · 千问本地测试版
+# 小辅 AI
 
 面向晚托老师的手机端家长反馈工具。保留草稿恢复、常用学生、今日进度、快捷填写、长度/语气偏好、反馈编辑、复制分享、历史编辑删除和保存继续下一位。
 
-本次仅在 `codex/qwen-test` 分支测试，没有发布线上。原版备份标签：`backup/pre-qwen-20261109`（`f7475a6`）。
+线上站点：https://xiaofu-ai-demo.auinn-01.chatgpt.site 。原版备份标签：`backup/pre-qwen-20261109`（`f7475a6`）。
 
 ## 配置千问
 
@@ -75,4 +75,6 @@ npm run test:live
 
 回退：停止测试服务，确认工作区干净后执行 `git switch main` 并重新构建原版。测试提交保留在 `codex/qwen-test`；也可从备份标签创建恢复分支。不要使用 `git reset --hard` 清除未保存修改。
 
-本次仅监听本机，未部署。上线前仍需验证服务端函数、部署密钥和访问控制；纯静态托管只能使用模板。
+Sites 发布使用 `npm run site:build`，将前端资源和 `/api/generate` 打包为一个 Worker；线上密钥通过 Sites 环境变量配置，不写入仓库。`cf:build` 和 `cf:deploy` 仍用于 Cloudflare Pages 流程。
+
+站点发布只同步代码，不同步浏览器中的学生、反馈和草稿。手机首次打开线上地址时不会自动出现电脑浏览器或旧域名上的记录。
