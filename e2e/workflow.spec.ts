@@ -24,9 +24,7 @@ async function first(page: Page) {
     .click();
 }
 async function generate(page: Page) {
-  await page
-    .getByRole("button", { name: "AI 生成反馈", exact: true })
-    .click();
+  await page.getByRole("button", { name: "AI 生成反馈", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "反馈文案" })).toBeVisible();
 }
 async function review(page: Page) {
@@ -39,7 +37,14 @@ test("首次点击直接生成 AI 文案，随后润色使用修改后的文案"
   await page.route("**/api/polish", async (route) => {
     const body = route.request().postDataJSON();
     operations.push(body);
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ model: "qwen-flash", text: body.operation === "generate" ? "AI生成的反馈" : "AI润色后的反馈" }) });
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        model: "qwen-flash",
+        text: body.operation === "generate" ? "AI生成的反馈" : "AI润色后的反馈",
+      }),
+    });
   });
   await page.goto("/");
   await first(page);
@@ -54,7 +59,9 @@ test("首次点击直接生成 AI 文案，随后润色使用修改后的文案"
   expect(operations[1].feedback.text).toBe("老师修改过的反馈");
 });
 test("首次生成 AI 失败时使用清楚标识的本地模板", async ({ page }) => {
-  await page.route("**/api/polish", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+  await page.route("**/api/polish", (route) =>
+    route.fulfill({ status: 503, contentType: "application/json", body: "{}" }),
+  );
   await page.goto("/");
   await first(page);
   await page.getByLabel("具体事件").fill("数学题已订正");
@@ -68,14 +75,23 @@ test("自动连接失败或访问口令错误时给出具体提示并保留原�
   await page.getByLabel("具体事件").fill("数学题已订正");
   await generate(page);
   const before = await page.getByLabel("反馈文案").inputValue();
-  await page.route("**/api/polish", (route) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "服务访问口令不正确" }) }));
+  await page.route("**/api/polish", (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "服务访问口令不正确" }),
+    }),
+  );
   await page.getByRole("button", { name: "AI 润色", exact: true }).click();
-  await expect(page.getByText("自动连接未成功，请刷新页面或填写服务访问口令")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("登录状态已失效");
+  await page.getByText("本地服务连接设置", { exact: true }).click();
   await page.getByLabel("AI服务访问口令").fill("wrong-token");
-  const requested = page.waitForResponse((response) => response.url().endsWith("/api/polish"));
+  const requested = page.waitForResponse((response) =>
+    response.url().endsWith("/api/polish"),
+  );
   await page.getByRole("button", { name: "AI 润色", exact: true }).click();
   expect((await requested).status()).toBe(401);
-  await expect(page.getByText("服务访问口令不正确，请检查后重试")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("服务访问口令不正确");
   await expect(page.getByLabel("反馈文案")).toHaveValue(before);
 });
 test("填写后直接复制、标记并下一位，无独立审核和勾选", async ({ page }) => {
@@ -154,7 +170,9 @@ test("记录修改后阻止发送、恢复上一版保留文案与观察", async
     .locator(".steps")
     .getByRole("button", { name: "复制与发送", exact: true })
     .click();
-  await expect(page.getByRole("alert")).toContainText("记录已更新");
+  await expect(
+    page.getByRole("alert").filter({ hasText: "记录已更新" }),
+  ).toContainText("记录已更新");
   await expect(
     page.getByRole("button", { name: "标记已发送并下一位", exact: true }),
   ).toBeDisabled();
@@ -166,22 +184,35 @@ test("记录修改后阻止发送、恢复上一版保留文案与观察", async
 });
 test("历史详情默认收起，点击记录在该学生下方展开及收起", async ({ page }) => {
   const d = initial();
-  for (const [index, text] of [[0, "第一位学生的反馈"], [1, "第二位学生的反馈"]] as const) {
+  for (const [index, text] of [
+    [0, "第一位学生的反馈"],
+    [1, "第二位学生的反馈"],
+  ] as const) {
     const f = blank(d.students[index].id, "2026-11-05");
-    f.text = text; f.status = "待发送";
+    f.text = text;
+    f.status = "待发送";
     d.feedbacks[key(f.studentId, f.date)] = f;
   }
-  await page.addInitScript((value) => localStorage.setItem("after-school-workbench-v2", JSON.stringify(value)), d);
-  await page.goto("/"); await nav(page, "历史");
+  await page.addInitScript(
+    (value) =>
+      localStorage.setItem("after-school-workbench-v2", JSON.stringify(value)),
+    d,
+  );
+  await page.goto("/");
+  await nav(page, "历史");
   const firstRow = page.getByRole("button", { name: /林小满.*反馈日期/ });
   const secondRow = page.getByRole("button", { name: /陈一诺.*反馈日期/ });
   await expect(page.locator(".message-panel")).toHaveCount(0);
   await firstRow.click();
   await expect(firstRow).toHaveAttribute("aria-expanded", "true");
-  await expect(firstRow.locator("..").locator(".message-panel")).toContainText("第一位学生的反馈");
+  await expect(firstRow.locator("..").locator(".message-panel")).toContainText(
+    "第一位学生的反馈",
+  );
   await secondRow.click();
   await expect(page.locator(".message-panel")).toHaveCount(1);
-  await expect(secondRow.locator("..").locator(".message-panel")).toContainText("第二位学生的反馈");
+  await expect(secondRow.locator("..").locator(".message-panel")).toContainText(
+    "第二位学生的反馈",
+  );
   await secondRow.click();
   await expect(page.locator(".message-panel")).toHaveCount(0);
 });
@@ -267,6 +298,7 @@ test("AI失败保留原文、保存失败不会进入复制页", async ({ page }
   const text = await page.getByLabel("反馈文案").inputValue();
   await page.locator(".original-record>summary").click();
   await expect(page.locator(".review-more")).toHaveAttribute("open", "");
+  await page.getByText("本地服务连接设置", { exact: true }).click();
   await page.getByLabel("AI服务访问口令").fill("测试口令");
   await page.getByRole("button", { name: "AI 润色", exact: true }).click();
   await expect(page.getByLabel("反馈文案")).toHaveValue(text);
@@ -279,10 +311,10 @@ test("AI失败保留原文、保存失败不会进入复制页", async ({ page }
       throw new DOMException("QuotaExceededError");
     };
   });
-  await page
-    .getByRole("button", { name: "AI 生成反馈", exact: true })
-    .click();
-  await expect(page.getByRole("alert")).toContainText("保存失败");
+  await page.getByRole("button", { name: "AI 生成反馈", exact: true }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "保存失败" }),
+  ).toContainText("保存失败");
   await expect(page.getByLabel("具体事件")).toBeVisible();
 });
 test("新版兼容旧记录，删除此日反馈不影响其他日期", async ({ page }) => {
@@ -303,7 +335,10 @@ test("新版兼容旧记录，删除此日反馈不影响其他日期", async ({
   await nav(page, "历史");
   await page.getByLabel("开始日期").fill("2026-11-04");
   await page.getByLabel("结束日期").fill("2026-11-04");
-  await page.getByRole("button", { name: /林小满.*反馈日期/ }).first().click();
+  await page
+    .getByRole("button", { name: /林小满.*反馈日期/ })
+    .first()
+    .click();
   await page.getByRole("button", { name: "编辑反馈记录", exact: true }).click();
   await expect(page.getByLabel("具体事件")).toHaveValue("旧版真实记录");
   await expect(page.getByText("详细记录：具体百分比（选填）")).toHaveCount(0);
@@ -449,7 +484,9 @@ test("最后一位标记后回到首页，保存失败时不标记也不跳转",
   await page
     .getByRole("button", { name: "标记已发送并下一位", exact: true })
     .click();
-  await expect(page.getByRole("alert")).toContainText("保存失败");
+  await expect(
+    page.getByRole("alert").filter({ hasText: "保存失败" }),
+  ).toContainText("保存失败");
   await expect(page.getByLabel("反馈文案")).toBeVisible();
   await page.evaluate(() => {
     Storage.prototype.setItem = (window as any).originalSetItem;

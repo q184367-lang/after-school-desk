@@ -1,3 +1,4 @@
+import { requestDailyAI } from "../ai-client";
 import { confirmLeave } from "../leave-guard";
 import { ScoreCard } from "./ScoreCard";
 import { isAfterSchool } from "../weekly";
@@ -70,11 +71,21 @@ export function Editor({
     [style, setStyle] = useState<Style>(data.settings.style),
     [length, setLength] = useState(data.settings.length || "简短"),
     [busy, setBusy] = useState(false),
-    [token, setToken] = useState("");
+    [token, setToken] = useState(""),
+    [aiError, setAiError] = useState(""),
+    [lastAiAction, setLastAiAction] = useState<"generate" | "polish">(
+      "generate",
+    );
   const latest = useRef(f),
     request = useRef<AbortController | null>(null);
   latest.current = f;
-  useEffect(() => () => { request.current?.abort(); request.current = null; }, []);
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      request.current = null;
+    },
+    [],
+  );
   if (!student)
     return (
       <div className="page">
@@ -127,43 +138,74 @@ export function Editor({
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    const signature = (value: Feedback) => JSON.stringify({ ...value, updatedAt: undefined });
+    const signature = (value: Feedback) =>
+      JSON.stringify({ ...value, updatedAt: undefined });
     const snapshot = signature(f);
     const timeout = setTimeout(() => controller.abort(), 35000);
     setBusy(true);
+    setAiError("");
+    setLastAiAction("generate");
+    let failureReason = "";
     let aiText = "";
     let model = "";
     try {
-      const response = await fetch("/api/polish", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(token.trim() && /^[\x21-\x7e]+$/.test(token.trim()) ? { Authorization: `Bearer ${token.trim()}` } : {}) },
-        body: JSON.stringify({ name: student.name, feedback: f, style, emoji: data.settings.emoji, operation: "generate", length }),
-        signal: controller.signal,
-      });
-      if (response.ok) {
-        const result = await response.json();
-        if (typeof result.text === "string" && result.text.trim()) { aiText = result.text; model = result.model; }
-      }
-    } catch {
-      // The offline template is used after timeout or network failure.
+      const result = await requestDailyAI(
+        {
+          name: student.name,
+          feedback: f,
+          style,
+          emoji: data.settings.emoji,
+          operation: "generate",
+          length,
+        },
+        controller.signal,
+        token.trim(),
+      );
+      aiText = result.text;
+      model = result.model || "";
+    } catch (error) {
+      failureReason =
+        error instanceof Error ? error.message : "AI 服务暂不可用";
     } finally {
       clearTimeout(timeout);
     }
     if (request.current !== controller) return;
     setBusy(false);
+    setAiError(failureReason);
     if (signature(latest.current) !== snapshot) {
       notify("记录已更新，已丢弃本次生成结果");
       return;
     }
     try {
       const current = latest.current;
-      const text = aiText || template(student.name, current, style, data.settings.emoji, current.generationCount || 0, length);
-      if (put({ ...readyDraft(current, text), draftSource: aiText ? "ai" : "template", generationCount: (current.generationCount || 0) + 1 })) {
+      const text =
+        aiText ||
+        template(
+          student.name,
+          current,
+          style,
+          data.settings.emoji,
+          current.generationCount || 0,
+          length,
+        );
+      if (
+        put({
+          ...readyDraft(current, text),
+          draftSource: aiText ? "ai" : "template",
+          generationCount: (current.generationCount || 0) + 1,
+        })
+      ) {
         setStage("review");
         window.scrollTo(0, 0);
-        notify(aiText ? `${model === "qwen-plus" ? "千问 Plus（备用）" : "千问 Flash"} 已生成，请核对事实` : "AI 暂不可用，已使用本地模板，请核对事实");
+        notify(
+          aiText
+            ? `${model === "qwen-plus" ? "千问 Plus（备用）" : "千问 Flash"} 已生成，请核对事实`
+            : `AI 暂不可用，已使用本地模板，请核对事实。${failureReason}`,
+        );
       }
-    } catch (e) { notify(String(e)); }
+    } catch (e) {
+      notify(String(e));
+    }
   };
   const editText = (text: string, manual = true) => {
     if (text === f.text) return;
@@ -226,6 +268,8 @@ export function Editor({
       notify("服务访问口令不正确，请检查后重试");
       return;
     }
+    setAiError("");
+    setLastAiAction("polish");
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -233,42 +277,32 @@ export function Editor({
       timer = setTimeout(() => controller.abort(), 35000);
     setBusy(true);
     try {
-      const response = await fetch("/api/polish", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token.trim() ? { Authorization: `Bearer ${token.trim()}` } : {}),
-        },
-        body: JSON.stringify({
+      const result = await requestDailyAI(
+        {
           name: student.name,
           feedback: f,
           style,
           emoji: data.settings.emoji,
           operation: "polish",
           length,
-        }),
-        signal: controller.signal,
-      });
-      if (response.status === 401 || response.status === 403) {
-        notify(token.trim() ? "服务访问口令不正确，请检查后重试" : "自动连接未成功，请刷新页面或填写服务访问口令");
-        return;
-      }
-      if (response.status === 503) {
-        notify("AI 服务尚未配置，请检查服务端配置");
-        return;
-      }
-      if (!response.ok) throw Error("不可用");
-      const result = await response.json();
-      if (typeof result.text !== "string" || !result.text.trim())
-        throw Error("空响应");
+        },
+        controller.signal,
+        token.trim(),
+      );
       if (JSON.stringify(latest.current) !== snapshot) {
         notify("记录已更新，已丢弃本次 AI 结果");
         return;
       }
-      if (put({ ...readyDraft(f, result.text), draftSource: "ai" })) notify(`${result.model === "qwen-plus" ? "千问 Plus（备用）" : result.model === "qwen-flash" ? "千问 Flash" : "AI"} 润色已生成，请核对事实`);
-    } catch {
-      if (!controller.signal.aborted || request.current === controller)
-        notify("AI 暂不可用，已保留原文，基础反馈仍可使用");
+      if (put({ ...readyDraft(f, result.text), draftSource: "ai" }))
+        notify(
+          `${result.model === "qwen-plus" ? "千问 Plus（备用）" : result.model === "qwen-flash" ? "千问 Flash" : "AI"} 润色已生成，请核对事实`,
+        );
+    } catch (error) {
+      if (request.current === controller) {
+        const reason = error instanceof Error ? error.message : "AI 暂不可用";
+        setAiError(reason);
+        notify(`${reason}；已保留原文，基础反馈仍可使用`);
+      }
     } finally {
       clearTimeout(timer);
       setBusy(false);
@@ -276,6 +310,24 @@ export function Editor({
   };
   return (
     <div className="editor-page">
+      {aiError && (
+        <div className="ai-error" role="alert">
+          <span>
+            {aiError}。
+            {lastAiAction === "polish"
+              ? "原文已保留。"
+              : "当前可使用本地模板。"}
+          </span>
+          <button
+            disabled={busy || locked || readOnly}
+            onClick={() =>
+              lastAiAction === "polish" ? polish() : generateAI()
+            }
+          >
+            重试 AI {lastAiAction === "polish" ? "润色" : "生成"}
+          </button>
+        </div>
+      )}
       <div className="editor-identity">
         <div>
           <h1>{student.name}</h1>
@@ -547,7 +599,11 @@ export function Editor({
               <h2>{locked ? "发送记录" : "复制与发送"}</h2>
               <span>可直接编辑</span>
             </div>
-            {f.draftSource && <p className="muted">{f.draftSource === "ai" ? "AI 生成" : "本地模板"}</p>}
+            {f.draftSource && (
+              <p className="muted">
+                {f.draftSource === "ai" ? "AI 生成" : "本地模板"}
+              </p>
+            )}
             <fieldset disabled={locked || busy || readOnly}>
               <div className="draft-options">
                 <label>
@@ -599,6 +655,10 @@ export function Editor({
                 onChange={(e) => editText(e.target.value)}
               />
               <div className="draft-actions">
+                <button className="ai-polish-action" onClick={polish} disabled={!f.text.trim()}>
+                  <Sparkles size={15} />
+                  {busy ? "润色中…" : "AI 润色"}
+                </button>
                 <button onClick={generateTemplate}>
                   <RotateCcw size={16} />
                   {stale ? "更新草稿" : "换个说法"}
@@ -658,22 +718,24 @@ export function Editor({
                   调整文案
                   <ChevronDown size={16} />
                 </summary>
-                <label className="form-label">
-                  服务访问口令（仅本次会话，非模型密钥）
-                  <input
-                    aria-label="AI服务访问口令"
-                    type="password"
-                    autoComplete="off"
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                  />
-                  <span className="muted">本机测试通常无需填写；自动连接失败时可使用“访问口令.txt”。</span>
-                </label>
+                {(location.hostname === "127.0.0.1" ||
+                  location.hostname === "localhost") && (
+                  <details>
+                    <summary>本地服务连接设置</summary>
+                    <label className="form-label">
+                      服务访问口令（仅本次会话，非模型密钥）
+                      <input
+                        aria-label="AI服务访问口令"
+                        type="password"
+                        autoComplete="off"
+                        value={token}
+                        onChange={(e) => setToken(e.target.value)}
+                      />
+                      <span className="muted">仅连接本地服务时使用。</span>
+                    </label>
+                  </details>
+                )}
                 <div className="draft-actions">
-                  <button onClick={polish}>
-                    <Sparkles size={15} />
-                    {busy ? "润色中…" : "AI 润色"}
-                  </button>
                   <button
                     disabled={stale || !f.text}
                     onClick={() => editText(compactFeedback(f.text), false)}

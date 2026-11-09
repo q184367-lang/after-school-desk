@@ -1,3 +1,4 @@
+import { ImportData } from "./ImportData";
 import { confirmFeedbackSent, draftIsStale } from "../workflow";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -53,11 +54,24 @@ export function Home() {
       </div>
       <p className="xiaofu-intro">让晚托老师少写反馈，多关注学生</p>
       <div className="xiaofu-stats" aria-label="今日概览">
-        <div><span>今日进度</span><strong>{sent}/{active.length}</strong><small>实际已发送</small></div>
-        <div><span>常用学生</span><strong>{active.length}</strong><small>当前在托</small></div>
+        <div>
+          <span>今日进度</span>
+          <strong>
+            {sent}/{active.length}
+          </strong>
+          <small>实际已发送</small>
+        </div>
+        <div>
+          <span>常用学生</span>
+          <strong>{active.length}</strong>
+          <small>当前在托</small>
+        </div>
       </div>
       {next && (
-        <button className="primary wide xiaofu-start" onClick={() => open(next.id)}>
+        <button
+          className="primary wide xiaofu-start"
+          onClick={() => open(next.id)}
+        >
           生成今日反馈 · {next.name}
         </button>
       )}
@@ -363,23 +377,43 @@ export function HistoryPage() {
             <RecordRow
               f={item}
               expanded={selected === key(item.studentId, item.date)}
-              onClick={() => setSelected(selected === key(item.studentId, item.date) ? "" : key(item.studentId, item.date))}
+              onClick={() =>
+                setSelected(
+                  selected === key(item.studentId, item.date)
+                    ? ""
+                    : key(item.studentId, item.date),
+                )
+              }
             />
             {selected === key(item.studentId, item.date) && (
               <section className="message-panel history-detail">
                 <h2>{item.date} 的反馈</h2>
                 {item.date !== today() && (
-                  <p className="historical-note">历史反馈 · 所属日期保持 {item.date}</p>
+                  <p className="historical-note">
+                    历史反馈 · 所属日期保持 {item.date}
+                  </p>
                 )}
                 <div className="message-content">
                   {item.text || "尚未生成文案，请进入记录页补充。"}
                 </div>
-                <div className="metadata-row"><span>更新时间</span><span>{timeLabel(item.updatedAt)}</span></div>
-                <div className="metadata-row"><span>实际发送</span><span>{timeLabel(item.sentAt)}</span></div>
-                <button className="primary wide" onClick={() => open(item.studentId, item.date)}>
+                <div className="metadata-row">
+                  <span>更新时间</span>
+                  <span>{timeLabel(item.updatedAt)}</span>
+                </div>
+                <div className="metadata-row">
+                  <span>实际发送</span>
+                  <span>{timeLabel(item.sentAt)}</span>
+                </div>
+                <button
+                  className="primary wide"
+                  onClick={() => open(item.studentId, item.date)}
+                >
                   {item.status === "已发送" ? "查看发送记录" : "查看并补发"}
                 </button>
-                <button className="text-button centered" onClick={() => open(item.studentId, item.date, "record")}>
+                <button
+                  className="text-button centered"
+                  onClick={() => open(item.studentId, item.date, "record")}
+                >
                   编辑反馈记录
                 </button>
               </section>
@@ -600,7 +634,27 @@ export function Students() {
 }
 export function SettingsPage() {
   const { data, save, exportData, notify } = useWorkbench(),
-    [showAi, setShowAi] = useState(false);
+    [showAi, setShowAi] = useState(false),
+    [aiStatus, setAiStatus] = useState("正在检查配置…");
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    fetch("/api/ai/status", { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw Error("status");
+        const result = await response.json();
+        if (typeof result.configured !== "boolean") throw Error("status");
+        setAiStatus(
+          result.configured ? "已配置千问 · 调用时检测可用性" : "尚未配置",
+        );
+      })
+      .catch(() => setAiStatus("暂时无法检查，请刷新重试"))
+      .finally(() => clearTimeout(timer));
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, []);
   return (
     <div className="page">
       <div className="page-title">
@@ -660,20 +714,24 @@ export function SettingsPage() {
           />
         </label>
       </section>
-      <h2 className="section-label">AI 润色</h2>
+      <h2 className="section-label">AI 生成与润色</h2>
       <section className="surface settings-list">
         <div className="setting-static">
           <span>服务状态</span>
-          <span className="muted">默认未配置</span>
+          <span className="muted">{aiStatus}</span>
         </div>
-        <p className="setting-help">基础文案可正常生成。</p>
+        <p className="setting-help">
+          生成与润色共用千问服务；无法连接时仍可使用本地模板和手动编辑。
+        </p>
         <button className="setting-static" onClick={() => setShowAi(!showAi)}>
           <span>配置说明</span>
           <ChevronRight size={17} />
         </button>
         {showAi && (
           <p className="setting-help">
-            由维护人员在服务端配置供应商、模型密钥与访问口令。模型密钥不得放入浏览器；文案页可通过“更多操作”尝试润色，失败时保留原文。
+            登录工作台后即可调用已配置的 AI。默认使用千问
+            Flash，遇到暂时故障时尝试
+            Plus；润色会参考当前文案与原始记录，失败时保留原文。
           </p>
         )}
       </section>
@@ -700,6 +758,7 @@ export function SettingsPage() {
           <ChevronRight size={17} />
         </button>
       </section>
+      <ImportData />
       <section className="surface danger-zone">
         <button
           onClick={() => {
@@ -734,7 +793,7 @@ export function SettingsPage() {
         </button>
         <small>删除前将再次确认</small>
       </section>
-      <p className="footnote">晚托工作台 2.1</p>
+      <p className="footnote">晚托工作台 · 小辅 AI 合并版</p>
     </div>
   );
 }

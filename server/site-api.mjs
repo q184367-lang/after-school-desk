@@ -1,0 +1,78 @@
+import { aiConfiguration, generateDaily } from "./ai.mjs";
+const json = (body, status = 200) =>
+  Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+// This Worker is deployed only behind the existing owner-private Sites access gate.
+// Sites validates both browser sign-in and service authorization before dispatch.
+export async function handleSiteApi(request, env) {
+  const url = new URL(request.url);
+  if (url.pathname === "/api/ai/status" && request.method === "GET") {
+    const config = aiConfiguration(env);
+    return json({ configured: !!config, models: config?.models || [] });
+  }
+  if (url.pathname === "/api/polish") {
+    if (request.method !== "POST")
+      return json({ code: "METHOD_NOT_ALLOWED", error: "请使用 POST" }, 405);
+    const origin = request.headers.get("Origin");
+    if (
+      (origin && origin !== url.origin) ||
+      request.headers.get("Sec-Fetch-Site") === "cross-site"
+    )
+      return json(
+        { code: "CROSS_SITE_REQUEST", error: "请在工作台内重试" },
+        403,
+      );
+    if (
+      !request.headers
+        .get("Content-Type")
+        ?.toLowerCase()
+        .startsWith("application/json")
+    )
+      return json({ code: "INVALID_INPUT", error: "请求格式不正确" }, 400);
+    if (!aiConfiguration(env))
+      return json(
+        { code: "AI_NOT_CONFIGURED", error: "AI 未配置，请使用基础模板" },
+        503,
+      );
+    const reader = request.body?.getReader();
+    let size = 0,
+      text = "";
+    const decoder = new TextDecoder();
+    if (reader)
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > 24 * 1024) {
+            await reader.cancel();
+            return json(
+              { code: "REQUEST_TOO_LARGE", error: "记录过长，请精简后重试" },
+              413,
+            );
+          }
+          text += decoder.decode(value, { stream: true });
+        }
+        text += decoder.decode();
+      } catch {
+        return json({ code: "INVALID_INPUT", error: "请求读取失败" }, 400);
+      }
+    let body;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return json({ code: "INVALID_INPUT", error: "请求格式不正确" }, 400);
+    }
+    const result = await generateDaily(body, env);
+    return json(result.body, result.status);
+  }
+  if (
+    url.pathname.startsWith("/api/internal/") ||
+    url.pathname === "/api/weekly"
+  )
+    return json(
+      { error: "云端成长数据服务未开启，请使用本机保存和规则周报" },
+      503,
+    );
+  return json({ error: "接口不存在" }, 404);
+}

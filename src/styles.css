@@ -2161,3 +2161,14 @@ main {
     min-height: 46px;
   }
 }
+
+.ai-error { display:flex; flex-wrap:wrap; gap:12px; align-items:center; background:#fff7ed; color:#9a3412; border:1px solid #fed7aa; border-radius:12px; padding:14px; margin-bottom:16px; font-size:14px; line-height:1.6; }
+.ai-error button { min-height:44px; padding:8px 12px; border:1px solid currentColor; border-radius:8px; font-weight:600; }
+
+.import-panel { padding:20px; margin-top:16px; }
+.import-panel p { line-height:1.7; margin:12px 0; font-size:14px; }
+.import-panel .form-label { display:flex; flex-direction:column; gap:8px; margin:16px 0; }
+.import-panel select, .import-panel input { min-height:44px; width:100%; min-width:0; }
+.import-panel button { margin:8px 0; }
+
+.draft-actions .ai-polish-action { color: #075ac8; font-weight: 600; min-height: 44px; }

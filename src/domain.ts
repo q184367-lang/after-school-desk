@@ -13,6 +13,7 @@ export type Status = "未记录" | "待审核" | "待发送" | "已发送";
 export type Style = "自然亲切" | "简洁专业" | "温和鼓励";
 export interface Student {
   id: string;
+  importKeys?: string[];
   name: string;
   grade: string;
   active: boolean;
