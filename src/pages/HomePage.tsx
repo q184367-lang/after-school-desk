@@ -12,6 +12,7 @@ type HomePageProps = {
   onOpenRecord: (record: SavedFeedbackRecord) => void
   onResumeDraft: () => void
   onSelectStudent: (student: StudentProfile) => void
+  onExport: () => void
 }
 
 export function HomePage({
@@ -22,6 +23,7 @@ export function HomePage({
   onOpenRecord,
   onResumeDraft,
   onSelectStudent,
+  onExport,
 }: HomePageProps) {
   const visibleRecords = (records.length > 0 ? records : students.length === 0 ? demoRecords : []).slice(0, 5)
   const completedToday = new Set(
@@ -112,6 +114,13 @@ export function HomePage({
         </section>
       ) : null}
 
+      <section className="mx-5 mb-7 rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
+        <h2 className="text-base font-semibold text-slate-950">晚托工作台合并版</h2>
+        <p className="mt-2 text-sm leading-6 text-slate-600">已整合每日反馈、AI 润色和发送进度。先导出本机记录，再到工作台的“更多 → 设置”导入。</p>
+        <button type="button" className="mt-3 min-h-11 rounded-xl bg-white px-4 text-sm font-semibold text-emerald-800" onClick={onExport}>导出小辅数据 JSON</button>
+        <a className="mt-3 block py-2 text-sm font-semibold text-emerald-800 underline" href="https://after-school-desk-20261106.auinn-01.chatgpt.site/">打开晚托工作台</a>
+        <p className="mt-1 text-xs leading-5 text-slate-500">原记录仍保留在此浏览器；迁移后不会自动跨设备同步。</p>
+      </section>
       <section className="px-5">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-slate-950">最近记录</h2>

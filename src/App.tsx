@@ -1,4 +1,5 @@
 import type { SetStateAction } from 'react'
+import { exportBackup } from './utils/backup'
 import { useEffect, useMemo, useState } from 'react'
 import { AppShell } from './components/AppShell'
 import { Toast } from './components/Toast'
@@ -307,6 +308,10 @@ function App() {
           onOpenRecord={handleOpenRecord}
           onResumeDraft={handleResumeDraft}
           onSelectStudent={handleSelectStudent}
+          onExport={() => {
+            try { exportBackup(); setToast({ message: '已下载备份，请到晚托工作台设置中导入' }) }
+            catch { setToast({ message: '备份导出失败，请保留本机数据并重试', tone: 'warning' }) }
+          }}
         />
       ) : null}
       {view === 'input' ? (
