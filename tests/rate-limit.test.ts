@@ -1,11 +1,6 @@
 import { expect, it } from "vitest";
 // @ts-expect-error JavaScript service boundary
-import {
-  allowRequest,
-  clientIp,
-  rateLimitSize,
-  resetRateLimits,
-} from "../server/rate-limit.mjs";
+import { allowRequest, clientIp, rateLimitSize, resetRateLimits } from "../server/rate-limit.mjs";
 
 it("没有可信代理时忽略可伪造的转发地址，并使用套接字地址", () => {
   const headers = { "x-forwarded-for": "203.0.113.9, 10.0.0.1", "x-real-ip": "203.0.113.8" };

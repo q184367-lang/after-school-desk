@@ -7,11 +7,7 @@ import {
 } from "../src/feedback";
 import { noteGroups } from "../src/feedback-options";
 // @ts-expect-error JavaScript service boundary
-import {
-  coversCheckedOptions,
-  inventedFact,
-  acceptDailyFeedback,
-} from "../server/fact-check.mjs";
+import { coversCheckedOptions, inventedFact, acceptDailyFeedback } from "../server/fact-check.mjs";
 
 const empty = {
   homework: "未核实",
