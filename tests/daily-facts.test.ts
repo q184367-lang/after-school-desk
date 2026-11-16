@@ -132,7 +132,7 @@ const cases = [
   },
 ];
 
-function inputOf(item: (typeof cases)[number], text = "") {
+function inputOf(item: { name: string; record: Record<string, unknown> }, text = "") {
   return {
     name: item.name,
     operation: "generate" as const,
@@ -152,6 +152,43 @@ function reply(content: string) {
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+it("每日接口接受真实同义改写，自动补齐已记录科目的行首图标", async () => {
+  const record = {
+    ...base,
+    homework: "全部完成",
+    subjectChecks: { math: { inspection: "全部正确", correction: "无需订正" } },
+  };
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    reply("虚拟同学家长您好！今天的作业都做完了。\n数学: 检查没有发现错题，不用订正。"),
+  );
+  const result = await generateDaily(inputOf({ name: "虚拟同学", record }), env);
+  expect(result.body).toMatchObject({
+    source: "ai",
+    model: "primary-model",
+    text: "虚拟同学家长您好！今天的作业都做完了。\n🔢 数学：检查没有发现错题，不用订正。",
+  });
+});
+
+it("生成请求提供已选事实的措辞参考，让模型保留难以改写的选项", async () => {
+  const record = {
+    ...base,
+    homework: "基本完成",
+    focus: "多次提醒",
+    discipline: "偶尔交谈",
+    attitudes: ["愿意提问"],
+    subjectChecks: { math: { inspection: "错题较多", correction: "已订正" } },
+  };
+  const expected =
+    "虚拟同学家长您好！今天作业基本完成，学习中需要多次提醒保持专注，偶尔会与同伴交谈，遇到问题愿意向老师提问。\n🔢 数学：错题较多，已订正。";
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+    const { messages } = JSON.parse(String(init?.body));
+    const { wordingHints } = JSON.parse(messages[1].content);
+    return reply(wordingHints?.includes("多次提醒") ? expected : "虚拟同学家长您好！今天作业基本完成。");
+  });
+  const result = await generateDaily(inputOf({ name: "虚拟同学", record }), env);
+  expect(result.body).toMatchObject({ source: "ai", text: expected });
+});
 
 it("提示词只允许复述已有事实，服务端时限短于页面超时", () => {
   expect(DAILY_PROMPT).toContain("不得新增任何事实");

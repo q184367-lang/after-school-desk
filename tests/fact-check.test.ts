@@ -71,6 +71,26 @@ it("否定词不能把反义句算成原选项，矛盾的专注表述会被拦�
   })).toBe("");
 });
 
+it("自然改写可覆盖作业和检查事实，否定、漏写及新增评价仍被拦住", () => {
+  const record = {
+    ...empty,
+    homework: "全部完成",
+    subjectChecks: { math: { inspection: "全部正确", correction: "无需订正" } },
+  };
+  const valid = "小明家长您好！今天的作业都做完了。\n🔢 数学：检查没有发现错题，不用订正。";
+  expect(acceptDailyFeedback(valid, "小明", record)).toBe(true);
+  for (const text of [
+    valid.replace("作业都做完了", "作业基本都做完了"),
+    valid.replace("作业都做完了", "作业还没做完"),
+    valid.replace("检查没有发现错题", "检查发现了错题"),
+    valid.replace("，不用订正", ""),
+    valid + "孩子今天很积极。",
+  ]) {
+    expect(acceptDailyFeedback(text, "小明", record), text).toBe(false);
+  }
+  expect(acceptDailyFeedback(valid, "小明", { ...record, homework: "基本完成" })).toBe(false);
+});
+
 it("偶尔分心和偶尔交谈可以同时写到基准表现，模板句和未字选项不被否定词打断", () => {
   const distracted = { ...empty, focus: "偶尔分心" };
   expect(

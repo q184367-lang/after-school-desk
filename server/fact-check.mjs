@@ -28,8 +28,14 @@ export function stripDecorativeEmoji(text) {
 }
 
 const SYNONYMS = {
-  全部完成: ["全部完成", "都已完成", "已全部完成", "都已完成"],
-  基本完成: ["基本完成", "大部分完成", "大部分已完成", "大部分完成了"],
+  全部完成: [
+    "都已完成", "已全部完成", "作业都完成", "作业都做完",
+    "作业全做完", "作业都已做完", "作业都已经做完",
+  ],
+  基本完成: [
+    "大部分完成", "大部分已完成", "基本都做完", "基本上都做完",
+    "大部分作业做完", "大部分作业已完成",
+  ],
   部分未完成: [
     "部分未完成",
     "部分作业没有完成",
@@ -59,7 +65,7 @@ const SYNONYMS = {
   遵守纪律: ["遵守纪律"],
   偶尔交谈: ["偶尔交谈", "与同伴交谈", "和同伴交谈", "偶尔会与同伴交谈"],
   影响同伴: ["影响同伴"],
-  全部正确: ["全部正确"],
+  全部正确: ["都答对了", "都做对了", "全对", "没有发现错题", "没发现错题"],
   少量错题: ["少量错题"],
   错题较多: ["错题较多"],
   尚未检查: ["尚未检查", "还没检查", "未检查"],
@@ -87,6 +93,16 @@ const SUBJECTS = [
   ["数学", "math"],
   ["英语", "english"],
 ];
+
+export function normalizeSubjectHeadings(text) {
+  return text.replace(
+    /^[ \t]*(?:[📖🔢🔤]\uFE0F?[ \t]*)?(语文|数学|英语)[ \t]*[:：][ \t]*/gmu,
+    (_, subject) => {
+      const index = SUBJECTS.findIndex(([name]) => name === subject);
+      return SUBJECT_ICONS[index] + " " + subject + "：";
+    },
+  );
+}
 
 function templatePhrase(label) {
   return sentences[label] || advice[label] || handwriting[label] || discipline[label] || "";
@@ -162,16 +178,11 @@ function checkedOptions(record) {
     ...Object.values(record.details || {}),
   ];
   for (const list of lists) if (Array.isArray(list)) items.push(...list);
-  for (const [id, rate] of Object.entries(record.accuracy || {})) {
-    if (typeof rate === "number") items.push(`${id}:${rate}`);
-  }
   return items;
 }
 
-function optionCovered(text, label) {
-  const accuracy = /^([a-z]+):(\d+(?:\.\d+)?)$/.exec(label);
-  if (accuracy) return text.includes(accuracy[2]);
-  return covered(text, label);
+export function dailyWordingHints(record) {
+  return [...new Set(checkedOptions(record))];
 }
 
 const SUBJECT_CUES = {
@@ -252,23 +263,14 @@ function traitContradiction(text, field, selected, allowed) {
 }
 
 function homeworkContradiction(text, homework) {
-  if (!homework || homework === "未核实") return "";
-  const groups = {
-    全部完成: ["全部完成", "都已完成", "已全部完成"],
-    基本完成: ["基本完成", "大部分完成", "大部分已完成", "大部分完成了"],
-    部分未完成: [
-      "部分未完成",
-      "部分作业没有完成",
-      "部分作业没完成",
-      "还有部分作业",
-      "部分尚未完成",
-    ],
-  };
-  const own = groups[homework] || [];
-  if (own.some((phrase) => negatedPhrase(text, phrase))) return "作业完成情况";
-  for (const [label, phrases] of Object.entries(groups)) {
+  const statuses = ["全部完成", "基本完成", "部分未完成"];
+  if (!statuses.includes(homework)) return "";
+  if (phrasesFor(homework).some((phrase) => negatedPhrase(text, phrase)))
+    return "作业完成情况";
+  for (const label of statuses) {
     if (label === homework) continue;
-    if (phrases.some((phrase) => claimMatches(text, phrase))) return "作业完成情况";
+    if (phrasesFor(label).some((phrase) => claimMatches(text, phrase)))
+      return "作业完成情况";
   }
   return "";
 }
@@ -313,7 +315,12 @@ export function inventedFact(text, record) {
 }
 
 export function coversCheckedOptions(text, record) {
-  return checkedOptions(record).every((label) => optionCovered(text, label));
+  return (
+    checkedOptions(record).every((label) => covered(text, label)) &&
+    Object.values(record.accuracy || {}).every(
+      (rate) => typeof rate !== "number" || text.includes(String(rate)),
+    )
+  );
 }
 
 export function acceptDailyFeedback(text, name, record) {

@@ -1,5 +1,10 @@
 import { DAILY_PROMPT } from "./ai-prompt.mjs";
-import { acceptDailyFeedback, stripDecorativeEmoji } from "./fact-check.mjs";
+import {
+  acceptDailyFeedback,
+  dailyWordingHints,
+  normalizeSubjectHeadings,
+  stripDecorativeEmoji,
+} from "./fact-check.mjs";
 import { createFeedback } from "../src/feedback.ts";
 import { SERVER_AI_BUDGET_MS } from "../src/ai-budget.ts";
 
@@ -199,6 +204,10 @@ export async function generateDaily(input, env) {
     return failure(503, "AI_NOT_CONFIGURED", "AI 未配置，请使用基础模板");
   const started = Date.now();
   const remaining = () => SERVER_AI_BUDGET_MS - (Date.now() - started);
+  const modelInput = JSON.stringify({
+    ...context,
+    wordingHints: dailyWordingHints(context.record),
+  });
   // One attempt, then a single retry. A lone configured model is retried once.
   const attempts =
     config.models.length > 1
@@ -222,7 +231,7 @@ export async function generateDaily(input, env) {
           max_tokens: 900,
           messages: [
             { role: "system", content: DAILY_PROMPT + "\n" + layout },
-            { role: "user", content: JSON.stringify(context) },
+            { role: "user", content: modelInput },
           ],
         }),
       });
@@ -240,6 +249,7 @@ export async function generateDaily(input, env) {
       if (typeof text !== "string" || !text.trim() || text.length > 5000)
         continue;
       if (!context.emoji) text = stripDecorativeEmoji(text);
+      text = normalizeSubjectHeadings(text);
       if (!acceptDailyFeedback(text, context.name, context.record)) continue;
       return { status: 200, body: { text: text.trim(), model, source: "ai" } };
     } catch {
