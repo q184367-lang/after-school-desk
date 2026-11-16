@@ -1,5 +1,6 @@
 import { aiConfiguration, generateDaily } from "./ai.mjs";
 import { generateSiteWeekly } from "./site-weekly.mjs";
+import { allowRequest, workerClientIp } from "./rate-limit.mjs";
 const json = (body, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -9,9 +10,14 @@ export async function handleSiteApi(request, env) {
   const url = new URL(request.url);
   if (url.pathname === "/api/ai/status" && request.method === "GET") {
     const config = aiConfiguration(env);
-    return json({ configured: !!config, models: config?.models || [] });
+    return json({ configured: !!config });
   }
   if (["/api/polish", "/api/site-weekly"].includes(url.pathname)) {
+    if (!allowRequest(workerClientIp(request.headers)))
+      return json(
+        { code: "RATE_LIMITED", error: "操作较频繁，请稍后重试" },
+        429,
+      );
     if (request.method !== "POST")
       return json({ code: "METHOD_NOT_ALLOWED", error: "请使用 POST" }, 405);
     const origin = request.headers.get("Origin");

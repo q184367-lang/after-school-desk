@@ -38,4 +38,17 @@ it("成功返回模型和文案，空文案视作失败", async () => {
   });
   mock.mockResolvedValue(Response.json({ text: "" }));
   await expect(requestDailyAI({})).rejects.toThrow("有效文案");
+  mock.mockResolvedValue(
+    Response.json({
+      text: "虚拟同学家长您好！",
+      source: "template",
+      fallback: true,
+      reason: "MODEL_AUTH_ERROR",
+    }),
+  );
+  expect(await requestDailyAI({})).toMatchObject({
+    text: "虚拟同学家长您好！",
+    fallback: true,
+    reason: "MODEL_AUTH_ERROR",
+  });
 });

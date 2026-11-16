@@ -23,10 +23,12 @@ test("润色失败保留原文，可从持久提示重试", async ({ page }) => 
   await page.getByRole("button", { name: "AI 生成反馈", exact: true }).click();
   await page.getByLabel("反馈文案").fill("老师手动修改的原文");
   await page.getByRole("button", { name: "AI 润色", exact: true }).click();
+  await page.getByRole("button", { name: "替换", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("接口尚未上线");
   await expect(page.getByLabel("反馈文案")).toHaveValue("老师手动修改的原文");
   failed = false;
   await page.getByRole("button", { name: "重试 AI 润色", exact: true }).click();
+  await page.getByRole("button", { name: "替换", exact: true }).click();
   await expect(page.getByLabel("反馈文案")).toHaveValue("重试成功的文案");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });

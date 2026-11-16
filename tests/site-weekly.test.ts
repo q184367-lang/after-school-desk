@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 // @ts-expect-error Worker boundary
 import { handleSiteApi } from '../server/site-api.mjs';
-const env = { AI_API_KEY:'test-secret', AI_BASE_URL:'https://example.invalid/v1', AI_MODEL:'qwen-flash' };
+const env = { AI_API_KEY:'[redacted]', AI_BASE_URL:'https://example.invalid/v1', AI_MODEL:'qwen-flash' };
 const source = { studentId:'demo', id:'1', date:'2026-11-10', content:'', record:{event:'完成作业', score:99}, updatedAt:'2026-11-10' };
 const data = {studentId:'demo',name:'虚拟同学',weekStart:'2026-11-09',days:[source],remark:'',style:'自然亲切',emoji:false};
 const req = (body: unknown) => new Request('https://desk.example/api/site-weekly',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});

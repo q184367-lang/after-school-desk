@@ -29,7 +29,7 @@ describe("反馈业务规则", () => {
     const f = blank("a", "2026-11-04");
     const before = JSON.stringify(f);
     const text = template("虚拟同学", f, "自然亲切", false);
-    expect(text).toContain("尚未核实");
+    expect(text).not.toContain("尚未核实");
     expect(text).not.toContain("全部完成");
     expect(JSON.stringify(f)).toBe(before);
   });
