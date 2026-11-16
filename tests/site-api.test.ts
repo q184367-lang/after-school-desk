@@ -139,9 +139,15 @@ it("同一 IP 每分钟最多 10 次，第 11 次返回 429，不同 IP 分开�
   expect((await call("/api/polish", "203.0.113.9")).status).not.toBe(429);
   const weekly = [];
   for (let i = 0; i < 11; i++)
-    weekly.push((await call("/api/site-weekly", "198.51.100.4, 203.0.113.1", "X-Forwarded-For")).status);
+    weekly.push(
+      (await call("/api/site-weekly", `198.51.100.${i}`, "X-Forwarded-For")).status,
+    );
   expect(weekly[10]).toBe(429);
-  expect((await call("/api/site-weekly", "198.51.100.5", "X-Forwarded-For")).status).not.toBe(429);
+  expect(
+    (await call("/api/site-weekly", "203.0.113.77", "X-Forwarded-For")).status,
+  ).toBe(429);
+  expect((await call("/api/polish", "198.51.100.20")).status).not.toBe(429);
+  expect((await call("/api/polish", "198.51.100.21")).status).not.toBe(429);
   const limited = await call("/api/polish", "203.0.113.8");
   expect(limited.status).toBe(429);
   expect(await limited.json()).toMatchObject({ code: "RATE_LIMITED" });

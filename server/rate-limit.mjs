@@ -12,6 +12,12 @@ function read(headers, name) {
   return headers[name] || headers[name.toLowerCase()] || "";
 }
 
+/** Sites worker: Cloudflare's client IP, otherwise one shared bucket. Never X-Forwarded-For. */
+export function workerClientIp(headers) {
+  const cf = read(headers, "cf-connecting-ip").split(",")[0].trim();
+  return cf || "unknown";
+}
+
 export function clientIp(headers, options = {}) {
   const cf = read(headers, "cf-connecting-ip").split(",")[0].trim();
   if (cf) return cf;

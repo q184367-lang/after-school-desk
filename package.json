@@ -2,6 +2,9 @@
   "name": "after-school-desk",
   "version": "2.2.0",
   "private": true,
+  "engines": {
+    "node": ">=22.18"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",

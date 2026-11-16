@@ -1,6 +1,6 @@
 import { aiConfiguration, generateDaily } from "./ai.mjs";
 import { generateSiteWeekly } from "./site-weekly.mjs";
-import { allowRequest, clientIp } from "./rate-limit.mjs";
+import { allowRequest, workerClientIp } from "./rate-limit.mjs";
 const json = (body, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -13,7 +13,7 @@ export async function handleSiteApi(request, env) {
     return json({ configured: !!config });
   }
   if (["/api/polish", "/api/site-weekly"].includes(url.pathname)) {
-    if (!allowRequest(clientIp(request.headers, { trustForwarded: true })))
+    if (!allowRequest(workerClientIp(request.headers)))
       return json(
         { code: "RATE_LIMITED", error: "操作较频繁，请稍后重试" },
         429,
