@@ -98,7 +98,10 @@ it("偶尔分心和偶尔交谈可以同时写到基准表现，模板句和未�
     ),
   ).toBe(true);
   expect(
-    coversCheckedOptions("还有部分作业没有完成", { ...empty, homework: "部分未完成" }),
+    acceptDailyFeedback("小明家长您好！还有部分作业没有完成。", "小明", {
+      ...empty,
+      homework: "部分未完成",
+    }),
   ).toBe(true);
   expect(
     acceptDailyFeedback("小明家长您好！\n📖 语文：作业尚未检查。", "小明", {
