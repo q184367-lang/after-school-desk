@@ -1,6 +1,7 @@
 import { installInternal } from "./internal.mjs";
 import { installWeekly } from "./weekly.mjs";
 import { generateDaily, aiConfiguration } from "./ai.mjs";
+import { allowRequest, clientIp } from "./rate-limit.mjs";
 import express from "express";
 import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
@@ -58,11 +59,14 @@ export function createApp(options = {}) {
     const config = aiConfiguration(process.env);
     res.json({
       configured: !!config && !!process.env.AI_ACCESS_TOKEN,
-      models: config?.models || [],
     });
   });
   app.post("/api/polish", async (req, res) => {
     res.set("Cache-Control", "no-store");
+    if (!allowRequest(clientIp(req.headers)))
+      return res
+        .status(429)
+        .json({ code: "RATE_LIMITED", error: "操作较频繁，请稍后重试" });
     const token = process.env.AI_ACCESS_TOKEN;
     if (
       !token ||

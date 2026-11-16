@@ -99,14 +99,11 @@ function parentRecord(input) {
 }
 const failure = (status, code, error) => ({ status, body: { code, error } });
 
-function templateRecord(record) {
+function templateRecord(record = {}) {
   return {
     homework: "未核实",
     quality: "未记录",
     focus: "未记录",
-    attitudes: [],
-    improvements: [],
-    event: "",
     ...record,
     attitudes: record.attitudes || [],
     improvements: record.improvements || [],

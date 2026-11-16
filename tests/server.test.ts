@@ -1,4 +1,7 @@
-import { it, expect } from "vitest";
+import { beforeEach, it, expect } from "vitest";
+// @ts-expect-error JavaScript service boundary
+import { resetRateLimits } from "../server/rate-limit.mjs";
+beforeEach(() => resetRateLimits());
 import { request as httpRequest } from "node:http";
 // @ts-expect-error JavaScript service boundary
 import { createApp } from "../server/index.mjs";
@@ -259,6 +262,25 @@ it("上游失败返回可回退错误，不把供应商错误或密钥传给浏�
       "AI_BASE_URL",
       "AI_MODEL",
     ])
+      delete process.env[k];
+  }
+});
+it("本机配置状态只返回是否已配置", async () => {
+  Object.assign(process.env, {
+    AI_ACCESS_TOKEN: "test-only",
+    AI_API_KEY: "test-secret",
+    AI_BASE_URL: "https://example.invalid/v1",
+    AI_MODEL: "primary-model",
+  });
+  try {
+    await withServer(async (url) => {
+      const body = await (await fetch(url + "/api/ai/status")).json();
+      expect(body).toEqual({ configured: true });
+      expect(JSON.stringify(body)).not.toContain("primary-model");
+      expect(JSON.stringify(body)).not.toContain("test-secret");
+    });
+  } finally {
+    for (const k of ["AI_ACCESS_TOKEN", "AI_API_KEY", "AI_BASE_URL", "AI_MODEL"])
       delete process.env[k];
   }
 });
