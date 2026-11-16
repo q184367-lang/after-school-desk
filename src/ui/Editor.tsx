@@ -83,7 +83,8 @@ export function Editor({
     "AI 这次没生成成功，原来的文字没有动，可以稍后再试。";
   const templateNotice = "本次用基础模板生成，发给家长前请再看一眼。";
   const latest = useRef(f),
-    request = useRef<AbortController | null>(null);
+    request = useRef<AbortController | null>(null),
+    flight = useRef(false);
   latest.current = f;
   useEffect(
     () => () => {
@@ -125,13 +126,22 @@ export function Editor({
     if (!saveFirst) return false;
     if (await pending.save()) return true;
     const names = pending.missing?.() ?? [];
-    await askConfirm({
+    const revise = await askConfirm({
       message: names.length
         ? `这些积分还没选：${names.join("、")}。补全后再生成。`
         : "积分没有保存。请先看页面提示，补全后再生成。",
       confirmLabel: "返回修改",
       cancelLabel: "取消",
     });
+    if (revise && names[0]) {
+      const target = document.querySelector(
+        `button[aria-label^="${names[0]}"]`,
+      ) as HTMLButtonElement | null;
+      const details = target?.closest("details");
+      if (details) details.open = true;
+      target?.scrollIntoView({ block: "center" });
+      target?.focus();
+    }
     return false;
   };
   const confirmHandEdit = async (current: Feedback) => {
@@ -171,6 +181,9 @@ export function Editor({
     }
   };
   const generateAI = async () => {
+    if (flight.current) return;
+    flight.current = true;
+    try {
     if (!(await confirmScores())) return;
     if (!(await confirmHandEdit(latest.current))) return;
     const source = latest.current;
@@ -220,10 +233,11 @@ export function Editor({
       return;
     }
     const current = latest.current;
-    if ((fallback || !aiText) && current.text.trim() && !authProblem) {
-      setBanner(keptTextMessage);
+    if ((fallback || !aiText) && current.text.trim()) {
+      const message = authProblem ? AI_CONFIG_PROBLEM : keptTextMessage;
+      setBanner(message);
       setAiError("");
-      notify(keptTextMessage);
+      notify(message);
       return;
     }
     try {
@@ -258,6 +272,9 @@ export function Editor({
       }
     } catch (e) {
       notify(String(e));
+    }
+    } finally {
+      flight.current = false;
     }
   };
   const editText = (text: string, manual = true) => {
@@ -318,6 +335,9 @@ export function Editor({
     }
   };
   const polish = async () => {
+    if (flight.current) return;
+    flight.current = true;
+    try {
     if (token.trim() && !/^[\x21-\x7e]+$/.test(token.trim())) {
       notify("服务访问口令不正确，请检查后重试");
       return;
@@ -351,6 +371,11 @@ export function Editor({
         notify("记录已更新，已丢弃本次 AI 结果");
         return;
       }
+      if (result.reason === "MODEL_AUTH_ERROR") {
+        setBanner(AI_CONFIG_PROBLEM);
+        notify(AI_CONFIG_PROBLEM);
+        return;
+      }
       if (result.fallback) {
         setBanner(keptTextMessage);
         notify(keptTextMessage);
@@ -369,6 +394,9 @@ export function Editor({
     } finally {
       clearTimeout(timer);
       setBusy(false);
+    }
+    } finally {
+      flight.current = false;
     }
   };
   return (
@@ -723,7 +751,7 @@ export function Editor({
                 onChange={(e) => editText(e.target.value)}
               />
               <div className="draft-actions">
-                <button className="ai-polish-action" onClick={polish} disabled={!f.text.trim()}>
+                <button className="ai-polish-action" onClick={polish} disabled={busy || !f.text.trim()}>
                   <Sparkles size={15} />
                   {busy ? "润色中…" : "AI 润色"}
                 </button>

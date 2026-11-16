@@ -235,6 +235,86 @@ it("连续两次换个说法后仍能恢复老师改过的文字", async () => {
   expect(area().value).toBe("机器草稿改");
 });
 
+it("已有文字时，生成和润色遇到认证失败都保留原文并提示配置问题", async () => {
+  requestDailyAI.mockResolvedValue({
+    text: "虚拟同学家长您好！模板",
+    fallback: true,
+    reason: "MODEL_AUTH_ERROR",
+  });
+  renderEditor("原来的反馈", "record");
+  await act(async () => {
+    button("AI 生成反馈")!.click();
+  });
+  expect(document.body.textContent).toContain("AI 配置有问题，请联系维护人员。");
+  await act(async () => {
+    button("复制与发送")!.click();
+  });
+  expect(area().value).toBe("原来的反馈");
+
+  requestDailyAI.mockClear();
+  renderEditor("原来的反馈");
+  await act(async () => {
+    button("AI 润色")!.click();
+  });
+  expect(document.body.textContent).toContain("AI 配置有问题，请联系维护人员。");
+  expect(area().value).toBe("原来的反馈");
+  expect(requestDailyAI).toHaveBeenCalledTimes(1);
+});
+
+it("生成和润色进行中时再点一次不会发出第二次请求", async () => {
+  let pending: Promise<unknown> | undefined;
+  requestDailyAI.mockImplementation(
+    () =>
+      (pending = new Promise((resolve) => {
+        setTimeout(
+          () => resolve({ text: "虚拟同学家长您好！新的反馈。" }),
+          20,
+        );
+      })),
+  );
+  renderEditor("原来的反馈", "record");
+  await act(async () => {
+    button("AI 生成反馈")!.click();
+    button("AI 生成反馈")!.click();
+  });
+  expect(requestDailyAI).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    await pending;
+  });
+
+  requestDailyAI.mockClear();
+  pending = undefined;
+  renderEditor("原来的反馈");
+  await act(async () => {
+    button("AI 润色")!.click();
+    button("AI 润色")!.click();
+  });
+  expect(requestDailyAI).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    await pending;
+  });
+});
+
+it("返回修改会把焦点放到第一项未选积分", async () => {
+  renderEditor("", "record");
+  await act(async () => {
+    (document.querySelector("[aria-label='作业完成4分']") as HTMLButtonElement).click();
+  });
+  await act(async () => {
+    button("AI 生成反馈")!.click();
+  });
+  await act(async () => {
+    button("保存并继续")!.click();
+  });
+  await act(async () => {
+    button("返回修改")!.click();
+  });
+  expect(document.activeElement?.getAttribute("aria-label") || "").toMatch(
+    /^专注与自律/,
+  );
+  expect(requestDailyAI).not.toHaveBeenCalled();
+});
+
 it("上游认证失败仍给出模板，并提示配置有问题", async () => {
   requestDailyAI.mockResolvedValue({
     text: "虚拟同学家长您好！",
