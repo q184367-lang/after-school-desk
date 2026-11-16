@@ -1,3 +1,6 @@
+import { CLIENT_AI_TIMEOUT_MS } from "./ai-budget";
+export { CLIENT_AI_TIMEOUT_MS };
+export const AI_CONFIG_PROBLEM = "AI 配置有问题，请联系维护人员。";
 const messages: Record<string, string> = {
   AI_NOT_CONFIGURED: "AI 服务尚未配置，请联系维护人员",
   MODEL_AUTH_ERROR: "千问密钥或模型权限无效，请联系维护人员",
@@ -10,7 +13,7 @@ export async function requestDailyAI(
   body: unknown,
   signal?: AbortSignal,
   token = "",
-): Promise<{ text: string; model?: string }> {
+): Promise<{ text: string; model?: string; fallback?: boolean; reason?: string }> {
   let response: Response;
   try {
     response = await fetch("/api/polish", {
@@ -50,8 +53,16 @@ export async function requestDailyAI(
     );
   if (typeof result?.text !== "string" || !result.text.trim())
     throw Error("AI 未返回有效文案，请重试");
+  const fallback = result.source === "template" || result.fallback === true;
   return {
     text: result.text.trim(),
-    ...(typeof result.model === "string" ? { model: result.model } : {}),
+    ...(fallback
+      ? {
+          fallback: true,
+          ...(typeof result.reason === "string" ? { reason: result.reason } : {}),
+        }
+      : typeof result.model === "string"
+        ? { model: result.model }
+        : {}),
   };
 }

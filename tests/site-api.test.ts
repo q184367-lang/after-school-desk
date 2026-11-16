@@ -1,4 +1,6 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+// @ts-expect-error JavaScript service boundary
+import { resetRateLimits } from "../server/rate-limit.mjs";
 // @ts-expect-error JavaScript Worker boundary
 import { handleSiteApi } from "../server/site-api.mjs";
 
@@ -32,6 +34,7 @@ const req = (value: unknown = body(), headers = {}) =>
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(value),
   });
+beforeEach(() => resetRateLimits());
 afterEach(() => vi.restoreAllMocks());
 
 it("线上生成和润色复用模型服务，传入当前草稿并剔除内部字段", async () => {
@@ -76,8 +79,12 @@ it("主模型限流后使用备用一次，认证失败不再调用", async () =
     .mockReset()
     .mockResolvedValue(new Response("sensitive upstream", { status: 401 }));
   const failed = await handleSiteApi(req(), env);
-  expect(failed.status).toBe(502);
-  expect(await failed.json()).toMatchObject({ code: "MODEL_AUTH_ERROR" });
+  expect(failed.status).toBe(200);
+  const fallback = await failed.json();
+  expect(fallback.source).toBe("template");
+  expect(fallback.reason).toBe("MODEL_AUTH_ERROR");
+  expect(fallback.text).toContain("家长您好");
+  expect(JSON.stringify(fallback)).not.toContain("test-secret");
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
@@ -102,11 +109,9 @@ it("配置状态不泄露密钥，不宣称模型已实测可用", async () => {
     env,
   );
   const result = await status.json();
-  expect(result).toEqual({
-    configured: true,
-    models: ["qwen-flash", "qwen-plus"],
-  });
+  expect(result).toEqual({ configured: true });
   expect(JSON.stringify(result)).not.toContain("test-secret");
+  expect(JSON.stringify(result)).not.toMatch(/qwen|model/i);
   expect(
     (
       await handleSiteApi(
@@ -115,4 +120,36 @@ it("配置状态不泄露密钥，不宣称模型已实测可用", async () => {
       )
     ).status,
   ).toBe(503);
+});
+
+it("同一 IP 每分钟最多 10 次，第 11 次返回 429，不同 IP 分开计数", async () => {
+  const call = (path: string, ip: string, header = "CF-Connecting-IP") =>
+    handleSiteApi(
+      new Request(`https://desk.example${path}`, {
+        method: "POST",
+        headers: { [header]: ip, "Content-Type": "application/json" },
+        body: "{}",
+      }),
+      {},
+    );
+  const polish = [];
+  for (let i = 0; i < 11; i++) polish.push((await call("/api/polish", "203.0.113.8")).status);
+  expect(polish.slice(0, 10).every((status) => status !== 429)).toBe(true);
+  expect(polish[10]).toBe(429);
+  expect((await call("/api/polish", "203.0.113.9")).status).not.toBe(429);
+  const weekly = [];
+  for (let i = 0; i < 11; i++)
+    weekly.push(
+      (await call("/api/site-weekly", `198.51.100.${i}`, "X-Forwarded-For")).status,
+    );
+  expect(weekly[10]).toBe(429);
+  expect(
+    (await call("/api/site-weekly", "203.0.113.77", "X-Forwarded-For")).status,
+  ).toBe(429);
+  expect((await call("/api/polish", "198.51.100.20")).status).not.toBe(429);
+  expect((await call("/api/polish", "198.51.100.21")).status).not.toBe(429);
+  const limited = await call("/api/polish", "203.0.113.8");
+  expect(limited.status).toBe(429);
+  expect(await limited.json()).toMatchObject({ code: "RATE_LIMITED" });
+  expect(JSON.stringify(await (await handleSiteApi(new Request("https://desk.example/api/ai/status"), env)).json())).not.toMatch(/qwen/);
 });

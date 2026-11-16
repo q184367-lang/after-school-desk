@@ -54,6 +54,7 @@ test("首次点击直接生成 AI 文案，随后润色使用修改后的文案"
   await expect(page.getByText("AI 生成", { exact: true })).toBeVisible();
   await page.getByLabel("反馈文案").fill("老师修改过的反馈");
   await page.getByRole("button", { name: "AI 润色", exact: true }).click();
+  await page.getByRole("button", { name: "替换", exact: true }).click();
   await expect(page.getByLabel("反馈文案")).toHaveValue("AI润色后的反馈");
   expect(operations.map((o) => o.operation)).toEqual(["generate", "polish"]);
   expect(operations[1].feedback.text).toBe("老师修改过的反馈");
@@ -159,7 +160,8 @@ test("记录修改后阻止发送、恢复上一版保留文案与观察", async
   await generate(page);
   await page.getByLabel("反馈文案").fill("老师人工修改后的文案");
   await page.getByRole("button", { name: "换个说法", exact: true }).click();
-  await page.getByRole("button", { name: "恢复上一版", exact: true }).click();
+  await page.getByRole("button", { name: "替换", exact: true }).click();
+  await page.getByRole("button", { name: "恢复我的改稿", exact: true }).click();
   await expect(page.getByLabel("反馈文案")).toHaveValue("老师人工修改后的文案");
   await page
     .locator(".steps")
@@ -177,6 +179,7 @@ test("记录修改后阻止发送、恢复上一版保留文案与观察", async
     page.getByRole("button", { name: "标记已发送并下一位", exact: true }),
   ).toBeDisabled();
   await page.getByRole("button", { name: "更新草稿", exact: true }).click();
+  await page.getByRole("button", { name: "替换", exact: true }).click();
   expect(await page.getByLabel("反馈文案").inputValue()).toContain(
     "后来补充的真实事件",
   );

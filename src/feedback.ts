@@ -1,9 +1,9 @@
 import type { Feedback, Style } from "./domain";
-import { subjects } from "./feedback-options";
-const sentences: Record<string, string> = {
+import { subjects } from "./feedback-options.ts";
+export const sentences: Record<string, string> = {
   积极主动: "学习时比较积极主动",
   认真订正: "发现错题后能认真订正",
-  愿意提问: "遇到不明白的地方，愿意主动向老师提问",
+  愿意提问: "遇到不明白的地方，愿意向老师提问",
   配合老师: "学习过程中能够配合老师的安排",
   主动开始作业: "能够主动开始写作业",
   尝试独立完成: "愿意先自己尝试完成任务",
@@ -58,7 +58,7 @@ const sentences: Record<string, string> = {
   与同伴发生争执: "本次与同伴发生了争执",
   能主动表达需求: "能够主动表达自己的需求",
 };
-const advice: Record<string, string> = {
+export const advice: Record<string, string> = {
   书写规范: "留意字的大小和排列",
   检查习惯: "做完后留一点时间自己检查",
   时间安排: "把任务分成小段，按顺序完成",
@@ -72,18 +72,72 @@ const advice: Record<string, string> = {
   课堂规则: "继续练习遵守课堂规则",
   整理物品: "离开前检查并整理好自己的物品",
 };
-const handwriting: Record<string, string> = {
+export const handwriting: Record<string, string> = {
   工整清晰: "书写工整清晰",
   基本工整: "书写基本工整",
   字迹潦草: "本次书写的字迹比较潦草",
   卷面需整理: "作业卷面还需要整理",
 };
-const discipline: Record<string, string> = {
+export const discipline: Record<string, string> = {
   遵守纪律: "课堂上能够遵守纪律",
   偶尔交谈: "课堂中偶尔会与同伴交谈",
   多次提醒: "遵守课堂纪律方面需要多次提醒",
   影响同伴: "课堂中有影响同伴学习的情况",
 };
+const EMOTION =
+  /气死|懒|笨|磨蹭|粗心|调皮|不听话|多动|讨厌|烦死|差劲|蠢/;
+const EMOTION_PHRASES = [
+  "气死我了",
+  "气死了",
+  "气死",
+  "懒死了",
+  "懒得要死",
+  "懒得",
+  "笨死了",
+  "磨蹭了一个小时",
+  "磨蹭了",
+  "磨蹭",
+  "粗心",
+  "调皮",
+  "不听话",
+  "多动",
+  "讨厌",
+  "烦死了",
+  "差劲",
+];
+function danglingFragment(part: string) {
+  if (!part || part.length < 2) return true;
+  if (/(?:得|很|太|比较|有点)$/.test(part)) return true;
+  return /^(?:得|很|太|比较|有点)/.test(part) && part.length < 4;
+}
+function scrubClause(part: string) {
+  const original = part.trim();
+  if (!original) return "";
+  if (!EMOTION.test(original)) return original;
+  let next = original;
+  for (const phrase of EMOTION_PHRASES) next = next.split(phrase).join("");
+  // Don't cut 懒散 / 笨重 in the middle; drop the clause if the word remains.
+  next = next.replace(/懒(?![散惰])/g, "").replace(/笨(?![重拙])/g, "");
+  next = next
+    .replace(/一个字没写/g, "还没有开始写")
+    .replace(/没动笔/g, "还没有开始写")
+    .replace(/^(?:了|一个小时|很久|好久)+/, "")
+    .replace(/^[的啊呀呢吧\s]+/, "")
+    .trim();
+  if (!next || EMOTION.test(next) || danglingFragment(next)) return "";
+  return next;
+}
+/** Keep a factual note, and drop emotional or judgmental wording. */
+export function parentNote(event: string) {
+  const raw = event.trim();
+  if (!raw) return "";
+  if (!EMOTION.test(raw)) return raw;
+  return raw
+    .split(/[，,。！？；;\n]+/)
+    .map(scrubClause)
+    .filter(Boolean)
+    .join("，");
+}
 const punctuate = (value: string) =>
   /[。！？!?]$/.test(value.trim()) ? value.trim() : `${value.trim()}。`;
 const join = (values: string[]) =>
@@ -111,11 +165,6 @@ export function createFeedback(
       "本次作业有部分尚未完成",
       "这次还有一些作业未完成",
     ],
-    未核实: [
-      "作业完成情况尚未核实",
-      "目前尚未核实作业是否完成",
-      "作业完成情况尚未核实",
-    ],
   };
   const focus: Record<string, string[]> = {
     专注: [
@@ -137,7 +186,7 @@ export function createFeedback(
   };
   const core = professional
     ? [
-        `作业：${r.homework === "未核实" ? "完成情况尚未核实" : r.homework}`,
+        r.homework !== "未核实" ? `作业：${r.homework}` : "",
         r.quality !== "未记录" ? `质量：${r.quality}` : "",
         r.focus !== "未记录" ? `专注：${r.focus}` : "",
         r.handwriting && r.handwriting !== "未记录"
@@ -148,7 +197,7 @@ export function createFeedback(
           : "",
       ]
     : [
-        hw[r.homework]?.[v] || "",
+        r.homework === "未核实" ? "" : hw[r.homework]?.[v] || "",
         quality[r.quality] || "",
         focus[r.focus]?.[v] || "",
         handwriting[r.handwriting || ""] || "",
@@ -159,9 +208,9 @@ export function createFeedback(
       全部完成: "作业已经全部完成，这一点值得肯定",
       基本完成: "作业已经基本完成，余下部分可以接着安排",
       部分未完成: "还有部分作业未完成，可以分成小段继续做",
-      未核实: "作业完成情况尚未核实",
     };
-    core[0] = gentleHomework[r.homework] || core[0];
+    if (r.homework !== "未核实")
+      core[0] = gentleHomework[r.homework] || core[0];
     const gentle: Record<string, string> = {
       已查看的作业质量一般: "已查看的作业质量一般，细节可以慢慢完善",
       已查看的作业中还有内容需要订正:
@@ -218,7 +267,7 @@ export function createFeedback(
     (item) => advice[item] || `关注${item}`,
   );
   const family = details.family || [];
-  const event = r.event.trim();
+  const event = parentNote(r.event);
   if (length === "简短") {
     // 保留全部已记录事实和待办，通过去掉套话、压缩结构缩短，不截断事实。
     return (
