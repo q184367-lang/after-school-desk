@@ -1,4 +1,10 @@
 import { validParentFeedback } from "./feedback-validation.mjs";
+import {
+  advice,
+  discipline,
+  handwriting,
+  sentences,
+} from "../src/feedback.ts";
 
 const SUBJECT_ICONS = ["📖", "🔢", "🔤"];
 
@@ -33,7 +39,14 @@ const SYNONYMS = {
   需订正: ["需要订正", "需订正"],
   专注: ["专注", "注意力比较集中", "注意力集中"],
   偶尔分心: ["偶尔会分心", "有时会分心", "偶尔会走神", "分心", "走神"],
-  多次提醒: ["多次提醒", "需要多次提醒"],
+  多次提醒: [
+    "多次提醒",
+    "需要多次提醒",
+    "学习过程中需要多次提醒保持专注",
+    "专注学习方面还需要多次提醒",
+    "完成任务时需要多次提醒保持注意力",
+    "遵守课堂纪律方面需要多次提醒",
+  ],
   工整清晰: ["工整清晰", "书写工整"],
   基本工整: ["基本工整", "书写基本工整"],
   字迹潦草: ["字迹潦草", "字迹比较潦草", "字迹不够清晰"],
@@ -76,9 +89,49 @@ const SUBJECTS = [
   ["英语", "english"],
 ];
 
+function templatePhrase(label) {
+  return sentences[label] || advice[label] || handwriting[label] || discipline[label] || "";
+}
+
+export function phrasesFor(label) {
+  return [
+    ...new Set(
+      [label, templatePhrase(label), ...(SYNONYMS[label] || [])].filter(Boolean),
+    ),
+  ];
+}
+
+/** A hit counts only when 不 / 不够 / 没有 does not sit immediately before it. */
+export function phraseMatches(text, phrase) {
+  if (!phrase) return false;
+  let from = 0;
+  while (from < text.length) {
+    const at = text.indexOf(phrase, from);
+    if (at < 0) return false;
+    const before = text.slice(0, at);
+    if (/(?:不够|没有|不)$/.test(before)) {
+      from = at + phrase.length;
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+function negatedPhrase(text, phrase) {
+  if (!phrase) return false;
+  let from = 0;
+  while (from < text.length) {
+    const at = text.indexOf(phrase, from);
+    if (at < 0) return false;
+    if (/(?:不够|没有|不)$/.test(text.slice(0, at))) return true;
+    from = at + phrase.length;
+  }
+  return false;
+}
+
 function covered(text, label) {
-  const phrases = SYNONYMS[label] || [label];
-  return phrases.some((phrase) => phrase && text.includes(phrase));
+  return phrasesFor(label).some((phrase) => phraseMatches(text, phrase));
 }
 
 function checkedOptions(record) {
@@ -114,15 +167,67 @@ function optionCovered(text, label) {
   return covered(text, label);
 }
 
+const SUBJECT_CUES = {
+  语文: ["语文", "朗读", "背诵", "生字", "阅读"],
+  数学: ["数学", "计算", "应用题", "列式", "审题", "答句"],
+  英语: ["英语", "单词", "听写", "发音"],
+};
+
+const TRAIT_CLAIMS = {
+  focus: [
+    { label: "专注", phrases: ["专注", "注意力集中", "注意力比较集中"] },
+    { label: "偶尔分心", phrases: ["分心", "走神"] },
+    { label: "多次提醒", phrases: ["多次提醒"] },
+  ],
+  handwriting: [
+    { label: "工整清晰", phrases: ["工整清晰", "书写工整"] },
+    { label: "基本工整", phrases: ["基本工整"] },
+    { label: "字迹潦草", phrases: ["潦草"] },
+    { label: "卷面需整理", phrases: ["卷面需整理", "卷面还需要整理"] },
+  ],
+  discipline: [
+    { label: "遵守纪律", phrases: ["遵守纪律"] },
+    { label: "偶尔交谈", phrases: ["交谈"] },
+    { label: "多次提醒", phrases: ["多次提醒"] },
+    { label: "影响同伴", phrases: ["影响同伴"] },
+  ],
+};
+
+function optionBlob(record) {
+  return checkedOptions(record)
+    .flatMap((label) => phrasesFor(label))
+    .join("\n");
+}
+
 function subjectAllowed(record, id, name) {
   const check = record.subjectChecks?.[id];
-  return Boolean(
+  if (
     check?.inspection ||
-      check?.correction ||
-      typeof record.accuracy?.[id] === "number" ||
-      (Array.isArray(record.details?.[id]) && record.details[id].length) ||
-      (typeof record.event === "string" && record.event.includes(name)),
-  );
+    check?.correction ||
+    typeof record.accuracy?.[id] === "number" ||
+    (Array.isArray(record.details?.[id]) && record.details[id].length) ||
+    (typeof record.event === "string" && record.event.includes(name))
+  )
+    return true;
+  const blob = optionBlob(record);
+  return (SUBJECT_CUES[name] || []).some((cue) => blob.includes(cue));
+}
+
+function traitContradiction(text, field, selected, allowed) {
+  if (!selected || selected === "未记录") return "";
+  for (const claim of TRAIT_CLAIMS[field]) {
+    if (claim.label === selected) {
+      if (claim.phrases.some((phrase) => negatedPhrase(text, phrase) && !phraseMatches(text, phrase)))
+        return "否定";
+      continue;
+    }
+    for (const phrase of claim.phrases) {
+      if (!phraseMatches(text, phrase)) continue;
+      if (phraseMatches(allowed, phrase)) continue;
+      return claim.label;
+    }
+  }
+  return "";
 }
 
 function correctionUnverified(record) {
@@ -139,6 +244,23 @@ export function inventedFact(text, record) {
   if (text.includes("提醒后") && !source.includes("提醒后")) return "提醒后";
   if (text.includes("进步") && !source.includes("进步")) return "进步";
   if (/其他同学|别的同学|比别人|和其他孩子/.test(text)) return "比较";
+  const allowed = optionBlob(record);
+  const focusConflict = traitContradiction(text, "focus", record.focus, allowed);
+  if (focusConflict) return "专注";
+  const handwritingConflict = traitContradiction(
+    text,
+    "handwriting",
+    record.handwriting,
+    allowed,
+  );
+  if (handwritingConflict) return "书写";
+  const disciplineConflict = traitContradiction(
+    text,
+    "discipline",
+    record.discipline,
+    allowed,
+  );
+  if (disciplineConflict) return "纪律";
   for (const [name, id] of SUBJECTS) {
     if (text.includes(name) && !subjectAllowed(record, id, name)) return name;
   }

@@ -1,6 +1,6 @@
 import type { Feedback, Style } from "./domain";
 import { subjects } from "./feedback-options.ts";
-const sentences: Record<string, string> = {
+export const sentences: Record<string, string> = {
   积极主动: "学习时比较积极主动",
   认真订正: "发现错题后能认真订正",
   愿意提问: "遇到不明白的地方，愿意向老师提问",
@@ -58,7 +58,7 @@ const sentences: Record<string, string> = {
   与同伴发生争执: "本次与同伴发生了争执",
   能主动表达需求: "能够主动表达自己的需求",
 };
-const advice: Record<string, string> = {
+export const advice: Record<string, string> = {
   书写规范: "留意字的大小和排列",
   检查习惯: "做完后留一点时间自己检查",
   时间安排: "把任务分成小段，按顺序完成",
@@ -72,13 +72,13 @@ const advice: Record<string, string> = {
   课堂规则: "继续练习遵守课堂规则",
   整理物品: "离开前检查并整理好自己的物品",
 };
-const handwriting: Record<string, string> = {
+export const handwriting: Record<string, string> = {
   工整清晰: "书写工整清晰",
   基本工整: "书写基本工整",
   字迹潦草: "本次书写的字迹比较潦草",
   卷面需整理: "作业卷面还需要整理",
 };
-const discipline: Record<string, string> = {
+export const discipline: Record<string, string> = {
   遵守纪律: "课堂上能够遵守纪律",
   偶尔交谈: "课堂中偶尔会与同伴交谈",
   多次提醒: "遵守课堂纪律方面需要多次提醒",
@@ -106,7 +106,12 @@ export function parentNote(event: string) {
         .replace(/^[的啊呀呢吧\s]+/, "")
         .trim(),
     )
-    .filter((part) => part && !EMOTION.test(part));
+    .filter((part) => {
+      if (!part || EMOTION.test(part)) return false;
+      if (part.length < 4) return false;
+      if (/(?:得|很|太|比较|有点)$/.test(part)) return false;
+      return true;
+    });
   return clauses.join("，");
 }
 const punctuate = (value: string) =>

@@ -146,7 +146,7 @@ it("拒绝超出范围或损坏的正确率，接受未填的科目", () => {
   expect(validData(d)).toBe(false);
 });
 
-import { compactFeedback } from "../src/feedback";
+import { compactFeedback, parentNote } from "../src/feedback";
 it("精简文案不能删除与问候写在同一行的事实", () => {
   expect(
     compactFeedback(
@@ -156,6 +156,21 @@ it("精简文案不能删除与问候写在同一行的事实", () => {
   expect(compactFeedback("虚拟同学家长您好！\n\n数学第3题仍需订正。")).toBe(
     "数学第3题仍需订正。",
   );
+});
+it("情绪词删掉后不留下半句，有事实的提醒仍然保留", () => {
+  expect(parentNote("作业写得很磨蹭")).toBe("");
+  expect(parentNote("懒得写")).toBe("");
+  expect(parentNote("作业写得很磨蹭")).not.toContain("写得很");
+  expect(parentNote("懒得写")).not.toContain("得写");
+  expect(parentNote("气死我了，磨蹭了一个小时数学一个字没写，懒死了")).toBe(
+    "数学还没有开始写",
+  );
+  const f = blank("a", "2026-11-16");
+  f.record.homework = "部分未完成";
+  f.record.event = "气死我了，磨蹭了一个小时数学一个字没写，懒死了";
+  const text = template("孙六一", f, "自然亲切", false);
+  expect(text).toContain("数学还没有开始写");
+  expect(text).not.toMatch(/写得很。|得写/);
 });
 it("温和鼓励在正文表达不同，不只是改问候", () => {
   const f = blank("a", "2026-11-04");
