@@ -76,8 +76,10 @@ it("主模型限流后使用备用一次，认证失败不再调用", async () =
     .mockReset()
     .mockResolvedValue(new Response("sensitive upstream", { status: 401 }));
   const failed = await handleSiteApi(req(), env);
-  expect(failed.status).toBe(502);
-  expect(await failed.json()).toMatchObject({ code: "MODEL_AUTH_ERROR" });
+  expect(failed.status).toBe(200);
+  const fallback = await failed.json();
+  expect(fallback.source).toBe("template");
+  expect(JSON.stringify(fallback)).not.toContain("test-secret");
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 

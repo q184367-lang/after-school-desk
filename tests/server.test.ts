@@ -139,7 +139,7 @@ it("主模型暂不可用时使用千问备用模型并返回来源", async () =
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     if (!String(input).startsWith("https://example.invalid")) return originalFetch(input, init);
     calls.push(JSON.parse(String(init?.body)));
-    return calls.length === 1 ? new Response("busy", { status: 503 }) : Response.json({ choices: [{ message: { content: "虚拟同学家长您好，作业情况尚未核实。" } }] });
+    return calls.length === 1 ? new Response("busy", { status: 503 }) : Response.json({ choices: [{ message: { content: "虚拟同学家长您好！" } }] });
   });
   try {
     await withServer(async (url) => {
@@ -171,7 +171,7 @@ it("AI 适配器只发送观察记录，返回正文且不泄漏密钥", async (
         return new Response(
           JSON.stringify({
             choices: [
-              { message: { content: "虚拟同学家长您好，作业尚未核实。" } },
+              { message: { content: "虚拟同学家长您好！" } },
             ],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
@@ -200,7 +200,8 @@ it("AI 适配器只发送观察记录，返回正文且不泄漏密钥", async (
       });
       expect(res.status).toBe(200);
       const body = await res.text();
-      expect(body).toContain("尚未核实");
+      expect(body).toContain("家长您好");
+      expect(body).not.toContain("尚未核实");
       expect(body).not.toContain("test-secret");
       expect(outgoing.model).toBe("test-model");
       expect(outgoing.messages[1].content).not.toContain("不应上传旧文案");
@@ -245,8 +246,10 @@ it("上游失败返回可回退错误，不把供应商错误或密钥传给浏�
           style: "自然亲切",
         }),
       });
-      expect(res.status).toBe(502);
-      expect(await res.text()).not.toContain("private-provider-error");
+      expect(res.status).toBe(200);
+      const body = await res.text();
+      expect(body).toContain("\"source\":\"template\"");
+      expect(body).not.toContain("private-provider-error");
     });
   } finally {
     spy.mockRestore();

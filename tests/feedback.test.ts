@@ -104,7 +104,7 @@ describe("更自然且内容充分的反馈", () => {
     const f = blank("a", "2026-11-04");
     for (const style of ["自然亲切", "简洁专业", "温和鼓励"] as const) {
       const text = template("虚拟同学", f, style, false);
-      expect(text).toContain("尚未核实");
+      expect(text).not.toContain("尚未核实");
       for (const fact of [
         "数学",
         "语文",

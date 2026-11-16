@@ -1,5 +1,7 @@
 import { DAILY_PROMPT } from "./ai-prompt.mjs";
-import { validParentFeedback } from "./feedback-validation.mjs";
+import { acceptDailyFeedback, stripDecorativeEmoji } from "./fact-check.mjs";
+import { createFeedback } from "../src/feedback.ts";
+import { SERVER_AI_BUDGET_MS } from "../src/ai-budget.ts";
 
 export function aiConfiguration(env) {
   const apiKey = env.AI_API_KEY || env.DASHSCOPE_API_KEY;
@@ -97,6 +99,50 @@ function parentRecord(input) {
 }
 const failure = (status, code, error) => ({ status, body: { code, error } });
 
+function templateRecord(record) {
+  return {
+    homework: "未核实",
+    quality: "未记录",
+    focus: "未记录",
+    attitudes: [],
+    improvements: [],
+    event: "",
+    ...record,
+    attitudes: record.attitudes || [],
+    improvements: record.improvements || [],
+    event: record.event || "",
+  };
+}
+
+function templateFallback(context) {
+  let text = `${context.name}家长您好！`;
+  try {
+    text = createFeedback(
+      context.name,
+      {
+        studentId: "template",
+        date: context.date,
+        record: templateRecord(context.record),
+        text: "",
+        status: "未记录",
+        sentAt: null,
+        updatedAt: new Date().toISOString(),
+      },
+      context.style,
+      context.emoji,
+      0,
+      context.length || "简短",
+    );
+  } catch {
+    /* A greeting is still safer than an upstream error. */
+  }
+  if (!context.emoji) text = stripDecorativeEmoji(text);
+  return {
+    status: 200,
+    body: { text, source: "template", fallback: true },
+  };
+}
+
 export async function generateDaily(input, env) {
   let context;
   try {
@@ -149,12 +195,20 @@ export async function generateDaily(input, env) {
   const config = aiConfiguration(env);
   if (!config)
     return failure(503, "AI_NOT_CONFIGURED", "AI 未配置，请使用基础模板");
-  for (const model of config.models) {
+  const started = Date.now();
+  const remaining = () => SERVER_AI_BUDGET_MS - (Date.now() - started);
+  // One attempt, then a single retry. A lone configured model is retried once.
+  const attempts =
+    config.models.length > 1
+      ? config.models.slice(0, 2)
+      : [config.models[0], config.models[0]];
+  for (const model of attempts) {
+    if (remaining() < 1500) break;
     try {
       const upstream = await fetch(config.endpoint, {
         method: "POST",
         redirect: "manual",
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(Math.min(15000, remaining() - 400)),
         headers: {
           Authorization: `Bearer ${config.apiKey}`,
           "Content-Type": "application/json",
@@ -172,38 +226,21 @@ export async function generateDaily(input, env) {
       });
       if (!upstream.ok) {
         await upstream.body?.cancel().catch(() => {});
-        if ([401, 403].includes(upstream.status))
-          return failure(
-            502,
-            "MODEL_AUTH_ERROR",
-            "千问密钥或模型权限无效，请联系维护人员",
-          );
-        if (![408, 429].includes(upstream.status) && upstream.status < 500)
-          return failure(
-            502,
-            "MODEL_REQUEST_ERROR",
-            "AI 接口配置有误，请联系维护人员",
-          );
+        // Auth and request-shape errors will not improve on a second call.
+        const retryable = [408, 429].includes(upstream.status) || upstream.status >= 500;
+        if (!retryable) return templateFallback(context);
         continue;
       }
       const result = await upstream.json();
-      const text = result?.choices?.[0]?.message?.content;
-      if (
-        typeof text !== "string" ||
-        !text.trim() ||
-        text.length > 5000 ||
-        (input.operation &&
-          !validParentFeedback(text, context.name, context.record))
-      )
+      let text = result?.choices?.[0]?.message?.content;
+      if (typeof text !== "string" || !text.trim() || text.length > 5000)
         continue;
-      return { status: 200, body: { text: text.trim(), model } };
+      if (!context.emoji) text = stripDecorativeEmoji(text);
+      if (!acceptDailyFeedback(text, context.name, context.record)) continue;
+      return { status: 200, body: { text: text.trim(), model, source: "ai" } };
     } catch {
-      /* Network, timeout and malformed output may use one backup model. */
+      /* Timeout, network, or a broken payload can use the one retry. */
     }
   }
-  return failure(
-    502,
-    "MODELS_UNAVAILABLE",
-    "AI 暂不可用或结果未通过检查，请稍后重试",
-  );
+  return templateFallback(context);
 }

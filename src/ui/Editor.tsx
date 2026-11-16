@@ -1,4 +1,4 @@
-import { requestDailyAI } from "../ai-client";
+import { CLIENT_AI_TIMEOUT_MS, requestDailyAI } from "../ai-client";
 import { confirmLeave } from "../leave-guard";
 import { ScoreCard } from "./ScoreCard";
 import { isAfterSchool } from "../weekly";
@@ -141,13 +141,14 @@ export function Editor({
     const signature = (value: Feedback) =>
       JSON.stringify({ ...value, updatedAt: undefined });
     const snapshot = signature(f);
-    const timeout = setTimeout(() => controller.abort(), 35000);
+    const timeout = setTimeout(() => controller.abort(), CLIENT_AI_TIMEOUT_MS);
     setBusy(true);
     setAiError("");
     setLastAiAction("generate");
     let failureReason = "";
     let aiText = "";
     let model = "";
+    let fallback = false;
     try {
       const result = await requestDailyAI(
         {
@@ -163,6 +164,7 @@ export function Editor({
       );
       aiText = result.text;
       model = result.model || "";
+      fallback = !!result.fallback;
     } catch (error) {
       failureReason =
         error instanceof Error ? error.message : "AI 服务暂不可用";
@@ -178,29 +180,29 @@ export function Editor({
     }
     try {
       const current = latest.current;
-      const text =
-        aiText ||
-        template(
-          student.name,
-          current,
-          style,
-          data.settings.emoji,
-          current.generationCount || 0,
-          length,
-        );
+      const localText = template(
+        student.name,
+        current,
+        style,
+        data.settings.emoji,
+        current.generationCount || 0,
+        length,
+      );
+      const usedTemplate = fallback || !aiText;
+      const text = usedTemplate ? (fallback && aiText ? aiText : localText) : aiText;
       if (
         put({
           ...readyDraft(current, text),
-          draftSource: aiText ? "ai" : "template",
+          draftSource: usedTemplate ? "template" : "ai",
           generationCount: (current.generationCount || 0) + 1,
         })
       ) {
         setStage("review");
         window.scrollTo(0, 0);
         notify(
-          aiText
-            ? `${model === "qwen-plus" ? "千问 Plus（备用）" : "千问 Flash"} 已生成，请核对事实`
-            : `AI 暂不可用，已使用本地模板，请核对事实。${failureReason}`,
+          usedTemplate
+            ? "本次用基础模板生成，发给家长前请再看一眼。"
+            : `${model === "qwen-plus" ? "千问 Plus（备用）" : "千问 Flash"} 已生成，请核对事实`,
         );
       }
     } catch (e) {
@@ -274,7 +276,7 @@ export function Editor({
     const controller = new AbortController();
     request.current = controller;
     const snapshot = JSON.stringify(f),
-      timer = setTimeout(() => controller.abort(), 35000);
+      timer = setTimeout(() => controller.abort(), CLIENT_AI_TIMEOUT_MS);
     setBusy(true);
     try {
       const result = await requestDailyAI(
@@ -602,6 +604,11 @@ export function Editor({
             {f.draftSource && (
               <p className="muted">
                 {f.draftSource === "ai" ? "AI 生成" : "本地模板"}
+              </p>
+            )}
+            {f.draftSource === "template" && (
+              <p className="muted">
+                本次用基础模板生成，发给家长前请再看一眼。
               </p>
             )}
             <fieldset disabled={locked || busy || readOnly}>
