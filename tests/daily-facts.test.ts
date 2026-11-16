@@ -190,6 +190,38 @@ it("生成请求提供已选事实的措辞参考，让模型保留难以改写�
   expect(result.body).toMatchObject({ source: "ai", text: expected });
 });
 
+it("模型漏写或添加事实后，备用模型以记录生成的安全草稿为参考修正", async () => {
+  const record = {
+    ...base,
+    homework: "基本完成",
+    focus: "多次提醒",
+    discipline: "偶尔交谈",
+    attitudes: ["愿意提问"],
+    event: "提醒后订正了数学错题",
+    subjectChecks: { math: { inspection: "错题较多", correction: "已订正" } },
+  };
+  const corrected =
+    "虚拟同学家长您好！作业基本完成，学习时需要多次提醒保持专注，偶尔会和同伴交谈，遇到不懂的地方愿意向老师提问。\n🔢 数学：错题较多，提醒后已订正。";
+  const unsupported = "虚拟同学家长您好！孩子积极完成了全部作业。";
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+    const { messages } = JSON.parse(String(init?.body));
+    const { referenceDraft } = JSON.parse(messages[1].content);
+    return reply(
+      referenceDraft?.includes("提醒后订正了数学错题") &&
+        referenceDraft.includes("需要多次提醒保持专注") &&
+        !referenceDraft.includes("积极")
+        ? corrected
+        : unsupported,
+    );
+  });
+  const result = await generateDaily(inputOf({ name: "虚拟同学", record }), env);
+  expect(result.body).toMatchObject({
+    source: "ai",
+    model: "backup-model",
+    text: corrected,
+  });
+});
+
 it("提示词只允许复述已有事实，服务端时限短于页面超时", () => {
   expect(DAILY_PROMPT).toContain("不得新增任何事实");
   expect(DAILY_PROMPT).toContain("不得漏掉任何已勾选的事实");

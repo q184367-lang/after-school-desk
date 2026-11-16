@@ -1,6 +1,6 @@
 import { DAILY_PROMPT } from "./ai-prompt.mjs";
 import {
-  acceptDailyFeedback,
+  dailyFeedbackIssue,
   dailyWordingHints,
   normalizeSubjectHeadings,
   stripDecorativeEmoji,
@@ -116,7 +116,7 @@ function templateRecord(record = {}) {
   };
 }
 
-function templateFallback(context, reason) {
+function renderReference(context) {
   let text = `${context.name}家长您好！`;
   try {
     text = createFeedback(
@@ -138,17 +138,28 @@ function templateFallback(context, reason) {
   } catch {
     /* A greeting is still safer than an upstream error. */
   }
-  if (!context.emoji) text = stripDecorativeEmoji(text);
+  return context.emoji ? text : stripDecorativeEmoji(text);
+}
+
+function templateFallback(context, reason) {
   return {
     status: 200,
     body: {
-      text,
+      text: renderReference(context),
       source: "template",
       fallback: true,
       ...(reason ? { reason } : {}),
     },
   };
 }
+
+const retryGuidance = {
+  fact_or_layout: "核对称呼、科目行格式，移除记录中没有的评价或科目。",
+  contradicted_fact: "依据草稿修正与记录相反的陈述和未经记录的评价。",
+  missing_checked_fact: "逐项对照 wordingHints，把漏掉的勾选项补齐。",
+};
+const correctionPrompt =
+  "上次生成的文案未通过核对。这次使用 referenceDraft 作为底稿，逐条保留事实与对应科目。只做轻量的语序和衔接调整，保留选项原词或底稿的对应表述。省略可选的建议和评价。";
 
 export async function generateDaily(input, env) {
   let context;
@@ -204,17 +215,25 @@ export async function generateDaily(input, env) {
     return failure(503, "AI_NOT_CONFIGURED", "AI 未配置，请使用基础模板");
   const started = Date.now();
   const remaining = () => SERVER_AI_BUDGET_MS - (Date.now() - started);
-  const modelInput = JSON.stringify({
+  const modelInput = {
     ...context,
     wordingHints: dailyWordingHints(context.record),
-  });
+  };
   // One attempt, then a single retry. A lone configured model is retried once.
   const attempts =
     config.models.length > 1
       ? config.models.slice(0, 2)
       : [config.models[0], config.models[0]];
+  let issue = "";
   for (const model of attempts) {
     if (remaining() < 1500) break;
+    const systemPrompt =
+      [DAILY_PROMPT, layout, issue && correctionPrompt, retryGuidance[issue]]
+        .filter(Boolean)
+        .join("\n");
+    const input = issue
+      ? { ...modelInput, referenceDraft: renderReference(context) }
+      : modelInput;
     try {
       const upstream = await fetch(config.endpoint, {
         method: "POST",
@@ -230,8 +249,8 @@ export async function generateDaily(input, env) {
           temperature: 0.3,
           max_tokens: 900,
           messages: [
-            { role: "system", content: DAILY_PROMPT + "\n" + layout },
-            { role: "user", content: modelInput },
+            { role: "system", content: systemPrompt },
+            { role: "user", content: JSON.stringify(input) },
           ],
         }),
       });
@@ -250,11 +269,13 @@ export async function generateDaily(input, env) {
         continue;
       if (!context.emoji) text = stripDecorativeEmoji(text);
       text = normalizeSubjectHeadings(text);
-      if (!acceptDailyFeedback(text, context.name, context.record)) continue;
+      issue = dailyFeedbackIssue(text, context.name, context.record);
+      if (issue) continue;
       return { status: 200, body: { text: text.trim(), model, source: "ai" } };
     } catch {
       /* Timeout, network, or a broken payload can use the one retry. */
     }
   }
+  if (issue) console.info("daily_ai_output_rejected", issue);
   return templateFallback(context);
 }

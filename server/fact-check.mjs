@@ -323,10 +323,13 @@ export function coversCheckedOptions(text, record) {
   );
 }
 
+export function dailyFeedbackIssue(text, name, record) {
+  if (!validParentFeedback(text, name, record)) return "fact_or_layout";
+  if (inventedFact(text, record)) return "contradicted_fact";
+  if (!coversCheckedOptions(text, record)) return "missing_checked_fact";
+  return "";
+}
+
 export function acceptDailyFeedback(text, name, record) {
-  return (
-    validParentFeedback(text, name, record) &&
-    coversCheckedOptions(text, record) &&
-    !inventedFact(text, record)
-  );
+  return !dailyFeedbackIssue(text, name, record);
 }
