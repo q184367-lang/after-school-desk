@@ -123,7 +123,16 @@ export function Editor({
       cancelLabel: "取消",
     });
     if (!saveFirst) return false;
-    return pending.save();
+    if (await pending.save()) return true;
+    const names = pending.missing?.() ?? [];
+    await askConfirm({
+      message: names.length
+        ? `这些积分还没选：${names.join("、")}。补全后再生成。`
+        : "积分没有保存。请先看页面提示，补全后再生成。",
+      confirmLabel: "返回修改",
+      cancelLabel: "取消",
+    });
+    return false;
   };
   const confirmHandEdit = async (current: Feedback) => {
     if (!isHandEdited(current)) return true;

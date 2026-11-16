@@ -1,6 +1,7 @@
 export interface ScoreSession {
   dirty: boolean;
   save: () => Promise<boolean>;
+  missing: () => string[];
 }
 let session: ScoreSession | null = null;
 

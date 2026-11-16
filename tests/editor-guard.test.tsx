@@ -252,6 +252,29 @@ it("上游认证失败仍给出模板，并提示配置有问题", async () => {
   expect(area().value).toContain("家长您好");
 });
 
+it("积分没选完时说明缺哪几项，并可以取消回到表单", async () => {
+  renderEditor("", "record");
+  await act(async () => {
+    (document.querySelector("[aria-label='作业完成4分']") as HTMLButtonElement).click();
+  });
+  await act(async () => {
+    button("AI 生成反馈")!.click();
+  });
+  await act(async () => {
+    button("保存并继续")!.click();
+  });
+  expect(document.body.textContent).toContain("这些积分还没选：专注与自律、自查与订正");
+  expect(requestDailyAI).not.toHaveBeenCalled();
+  await act(async () => {
+    button("取消")!.click();
+  });
+  expect(
+    (document.querySelector("[aria-label='作业完成4分']") as HTMLButtonElement)
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(requestDailyAI).not.toHaveBeenCalled();
+});
+
 it("生成前先单独确认未保存积分，取消不会清掉选择", async () => {
   requestDailyAI.mockResolvedValue({ text: "生成后的反馈" });
   renderEditor("", "record");

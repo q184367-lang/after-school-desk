@@ -76,9 +76,16 @@ function ScoreForm({
   const dirty = signature !== savedSignature;
   const ready = values.every((v) => v !== undefined),
     totals = scoreTotals(values.map((v) => v ?? null));
+  const missing = () =>
+    scoreDimensions.filter((_, index) => values[index] === undefined).map((d) => d.label);
   const save = async () => {
     if (!ready) {
-      setError("请逐项评分或选择不适用");
+      const names = missing();
+      setError(
+        names.length
+          ? `还没选：${names.join("、")}。请补全或选不适用。`
+          : "请逐项评分或选择不适用",
+      );
       return false;
     }
     setBusy(true);
@@ -108,9 +115,10 @@ function ScoreForm({
       setBusy(false);
     }
   };
-  const sessionApi = useRef({ dirty: false, save });
+  const sessionApi = useRef({ dirty: false, save, missing });
   sessionApi.current.dirty = dirty;
   sessionApi.current.save = save;
+  sessionApi.current.missing = missing;
   useEffect(() => registerScoreSession(sessionApi.current), []);
   useLeaveGuard(
     dirty || busy,
