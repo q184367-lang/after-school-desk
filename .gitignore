@@ -20,6 +20,30 @@ dist-ssr
 .openai/*.tgz
 artifacts/
 
+# Private keys, credentials and local API key files
+.ssh/
+secrets/
+.secrets/
+credentials/
+*.pem
+*.key
+*.p12
+*.pfx
+*.p8
+*.keystore
+id_rsa*
+id_ed25519*
+*credentials*.json
+*service-account*.json
+*service_account*.json
+*api-key*
+*api_key*
+*apikey*
+*.secret
+*.secrets.*
+.npmrc
+.netrc
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
