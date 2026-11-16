@@ -12,6 +12,7 @@ const emit = () => listeners.forEach((listener) => listener());
 
 export function askConfirm(request: ConfirmRequest) {
   return new Promise<boolean>((resolve) => {
+    if (pending) pending.resolve(false);
     pending = { ...request, resolve };
     emit();
   });
