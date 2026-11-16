@@ -11,6 +11,7 @@ import { GrowthProvider } from "../src/ui/GrowthContext";
 const requestDailyAI = vi.hoisted(() => vi.fn());
 vi.mock("../src/ai-client", () => ({
   CLIENT_AI_TIMEOUT_MS: 35000,
+  AI_CONFIG_PROBLEM: "AI 配置有问题，请联系维护人员。",
   requestDailyAI: (...args: unknown[]) => requestDailyAI(...args),
 }));
 
@@ -232,6 +233,23 @@ it("连续两次换个说法后仍能恢复老师改过的文字", async () => {
     button("恢复我的改稿")!.click();
   });
   expect(area().value).toBe("机器草稿改");
+});
+
+it("上游认证失败仍给出模板，并提示配置有问题", async () => {
+  requestDailyAI.mockResolvedValue({
+    text: "虚拟同学家长您好！",
+    fallback: true,
+    reason: "MODEL_AUTH_ERROR",
+  });
+  renderEditor("", "record");
+  await act(async () => {
+    button("AI 生成反馈")!.click();
+  });
+  expect(document.body.textContent).toContain("AI 配置有问题，请联系维护人员。");
+  await act(async () => {
+    button("复制与发送")!.click();
+  });
+  expect(area().value).toContain("家长您好");
 });
 
 it("生成前先单独确认未保存积分，取消不会清掉选择", async () => {

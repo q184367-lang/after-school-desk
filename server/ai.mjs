@@ -111,7 +111,7 @@ function templateRecord(record = {}) {
   };
 }
 
-function templateFallback(context) {
+function templateFallback(context, reason) {
   let text = `${context.name}家长您好！`;
   try {
     text = createFeedback(
@@ -136,7 +136,12 @@ function templateFallback(context) {
   if (!context.emoji) text = stripDecorativeEmoji(text);
   return {
     status: 200,
-    body: { text, source: "template", fallback: true },
+    body: {
+      text,
+      source: "template",
+      fallback: true,
+      ...(reason ? { reason } : {}),
+    },
   };
 }
 
@@ -224,6 +229,8 @@ export async function generateDaily(input, env) {
       if (!upstream.ok) {
         await upstream.body?.cancel().catch(() => {});
         // Auth and request-shape errors will not improve on a second call.
+        if ([401, 403].includes(upstream.status))
+          return templateFallback(context, "MODEL_AUTH_ERROR");
         const retryable = [408, 429].includes(upstream.status) || upstream.status >= 500;
         if (!retryable) return templateFallback(context);
         continue;

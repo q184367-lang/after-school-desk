@@ -1,4 +1,4 @@
-import { CLIENT_AI_TIMEOUT_MS, requestDailyAI } from "../ai-client";
+import { AI_CONFIG_PROBLEM, CLIENT_AI_TIMEOUT_MS, requestDailyAI } from "../ai-client";
 import { askConfirm } from "../confirm";
 import { getScoreSession } from "../score-session";
 import { confirmLeave } from "../leave-guard";
@@ -180,6 +180,7 @@ export function Editor({
     let aiText = "";
     let model = "";
     let fallback = false;
+    let authProblem = false;
     try {
       const result = await requestDailyAI(
         {
@@ -196,6 +197,7 @@ export function Editor({
       aiText = result.text;
       model = result.model || "";
       fallback = !!result.fallback;
+      authProblem = result.reason === "MODEL_AUTH_ERROR";
     } catch (error) {
       failureReason =
         error instanceof Error ? error.message : "AI 服务暂不可用";
@@ -209,7 +211,7 @@ export function Editor({
       return;
     }
     const current = latest.current;
-    if ((fallback || !aiText) && current.text.trim()) {
+    if ((fallback || !aiText) && current.text.trim() && !authProblem) {
       setBanner(keptTextMessage);
       setAiError("");
       notify(keptTextMessage);
@@ -236,10 +238,13 @@ export function Editor({
       ) {
         setStage("review");
         window.scrollTo(0, 0);
+        if (authProblem) setBanner(AI_CONFIG_PROBLEM);
         notify(
-          usedTemplate
-            ? templateNotice
-            : `${model === "qwen-plus" ? "千问 Plus（备用）" : "千问 Flash"} 已生成，请核对事实`,
+          authProblem
+            ? AI_CONFIG_PROBLEM
+            : usedTemplate
+              ? templateNotice
+              : `${model === "qwen-plus" ? "千问 Plus（备用）" : "千问 Flash"} 已生成，请核对事实`,
         );
       }
     } catch (e) {
