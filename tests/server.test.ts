@@ -265,6 +265,65 @@ it("上游失败返回可回退错误，不把供应商错误或密钥传给浏�
       delete process.env[k];
   }
 });
+it("未开启可信代理时，不同的 X-Forwarded-For 仍算同一个连接", async () => {
+  delete process.env.TRUST_PROXY;
+  await withServer(async (url) => {
+    const statuses = [];
+    for (let i = 0; i < 11; i++) {
+      statuses.push(
+        (
+          await fetch(url + "/api/polish", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Forwarded-For": `203.0.113.${i}`,
+            },
+            body: "{}",
+          })
+        ).status,
+      );
+    }
+    expect(statuses.slice(0, 10).every((status) => status !== 429)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+});
+it("开启可信代理后按转发地址分别计数", async () => {
+  process.env.TRUST_PROXY = "true";
+  try {
+    await withServer(async (url) => {
+      const statuses = [];
+      for (let i = 0; i < 11; i++) {
+        statuses.push(
+          (
+            await fetch(url + "/api/polish", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Forwarded-For": "203.0.113.20",
+              },
+              body: "{}",
+            })
+          ).status,
+        );
+      }
+      expect(statuses[10]).toBe(429);
+      expect(
+        (
+          await fetch(url + "/api/polish", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Forwarded-For": "203.0.113.21",
+            },
+            body: "{}",
+          })
+        ).status,
+      ).not.toBe(429);
+    });
+  } finally {
+    delete process.env.TRUST_PROXY;
+  }
+});
 it("本机配置状态只返回是否已配置", async () => {
   Object.assign(process.env, {
     AI_ACCESS_TOKEN: "test-only",

@@ -63,7 +63,14 @@ export function createApp(options = {}) {
   });
   app.post("/api/polish", async (req, res) => {
     res.set("Cache-Control", "no-store");
-    if (!allowRequest(clientIp(req.headers)))
+    if (
+      !allowRequest(
+        clientIp(req.headers, {
+          trustForwarded: process.env.TRUST_PROXY === "true",
+          socketAddress: req.socket?.remoteAddress || "",
+        }),
+      )
+    )
       return res
         .status(429)
         .json({ code: "RATE_LIMITED", error: "操作较频繁，请稍后重试" });

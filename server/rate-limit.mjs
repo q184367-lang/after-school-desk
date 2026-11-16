@@ -12,25 +12,43 @@ function read(headers, name) {
   return headers[name] || headers[name.toLowerCase()] || "";
 }
 
-export function clientIp(headers) {
+export function clientIp(headers, options = {}) {
   const cf = read(headers, "cf-connecting-ip").split(",")[0].trim();
   if (cf) return cf;
-  const forwarded = read(headers, "x-forwarded-for").split(",")[0].trim();
-  if (forwarded) return forwarded;
-  const real = read(headers, "x-real-ip").trim();
-  if (real) return real;
-  return "unknown";
+  // X-Forwarded-For is client-controlled unless a trusted proxy wrote it.
+  if (options.trustForwarded) {
+    const forwarded = read(headers, "x-forwarded-for").split(",")[0].trim();
+    if (forwarded) return forwarded;
+    const real = read(headers, "x-real-ip").trim();
+    if (real) return real;
+  }
+  if (options.socketAddress) return String(options.socketAddress);
+  if (options.trustForwarded !== false && !options.socketAddress) {
+    const forwarded = read(headers, "x-forwarded-for").split(",")[0].trim();
+    if (forwarded) return forwarded;
+  }
+  return options.socketAddress || "unknown";
+}
+
+function evict(now) {
+  for (const [key, times] of buckets) {
+    const recent = times.filter((time) => now - time < WINDOW_MS);
+    if (recent.length) buckets.set(key, recent);
+    else buckets.delete(key);
+  }
 }
 
 export function allowRequest(ip, now = Date.now()) {
-  const recent = (buckets.get(ip) || []).filter((time) => now - time < WINDOW_MS);
-  if (recent.length >= LIMIT) {
-    buckets.set(ip, recent);
-    return false;
-  }
+  evict(now);
+  const recent = buckets.get(ip) || [];
+  if (recent.length >= LIMIT) return false;
   recent.push(now);
   buckets.set(ip, recent);
   return true;
+}
+
+export function rateLimitSize() {
+  return buckets.size;
 }
 
 export function resetRateLimits() {

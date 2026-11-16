@@ -13,7 +13,7 @@ export async function handleSiteApi(request, env) {
     return json({ configured: !!config });
   }
   if (["/api/polish", "/api/site-weekly"].includes(url.pathname)) {
-    if (!allowRequest(clientIp(request.headers)))
+    if (!allowRequest(clientIp(request.headers, { trustForwarded: true })))
       return json(
         { code: "RATE_LIMITED", error: "操作较频繁，请稍后重试" },
         429,
