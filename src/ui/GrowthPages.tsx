@@ -429,14 +429,12 @@ export function WeeklyPage() {
         used: "ai" | "rules" = "rules",
         fallback = "";
       if (method === "tryAI") {
-        if (!session) fallback = "未连接认证教师服务，已使用规则模板（非AI）";
-        else
-          try {
-            const response = await fetch("/api/weekly", {
+        try {
+            const response = await fetch(session ? "/api/weekly" : "/api/site-weekly", {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
-                Authorization: `Bearer ${session.token}`,
+                ...(session ? { Authorization: `Bearer ${session.token}` } : {}),
               },
               body: JSON.stringify({
                 studentId,

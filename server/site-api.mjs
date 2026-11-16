@@ -1,4 +1,5 @@
 import { aiConfiguration, generateDaily } from "./ai.mjs";
+import { generateSiteWeekly } from "./site-weekly.mjs";
 const json = (body, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -10,7 +11,7 @@ export async function handleSiteApi(request, env) {
     const config = aiConfiguration(env);
     return json({ configured: !!config, models: config?.models || [] });
   }
-  if (url.pathname === "/api/polish") {
+  if (["/api/polish", "/api/site-weekly"].includes(url.pathname)) {
     if (request.method !== "POST")
       return json({ code: "METHOD_NOT_ALLOWED", error: "请使用 POST" }, 405);
     const origin = request.headers.get("Origin");
@@ -63,7 +64,9 @@ export async function handleSiteApi(request, env) {
     } catch {
       return json({ code: "INVALID_INPUT", error: "请求格式不正确" }, 400);
     }
-    const result = await generateDaily(body, env);
+    const result = url.pathname === "/api/site-weekly"
+      ? await generateSiteWeekly(body, env)
+      : await generateDaily(body, env);
     return json(result.body, result.status);
   }
   if (
