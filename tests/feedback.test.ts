@@ -165,6 +165,9 @@ it("情绪词删掉后不留下半句，有事实的提醒仍然保留", () => {
   expect(parentNote("气死我了，磨蹭了一个小时数学一个字没写，懒死了")).toBe(
     "数学还没有开始写",
   );
+  expect(parentNote("今天很懒散")).toBe("");
+  expect(parentNote("今天很懒散")).not.toContain("散");
+  expect(parentNote("气死了，没带书")).toBe("没带书");
   const f = blank("a", "2026-11-16");
   f.record.homework = "部分未完成";
   f.record.event = "气死我了，磨蹭了一个小时数学一个字没写，懒死了";

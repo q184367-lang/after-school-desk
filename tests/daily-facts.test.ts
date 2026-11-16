@@ -251,6 +251,33 @@ it("漏写、编造和装饰表情不会原样返回，超时和校验失败改�
   }
 });
 
+it("基本完成、偶尔分心和愿意提问的同义改写直接通过", async () => {
+  const record = {
+    ...base,
+    homework: "基本完成",
+    focus: "偶尔分心",
+    attitudes: ["愿意提问"],
+  };
+  const text =
+    "郑小可家长您好！今天的作业大部分完成了。大部分时间比较专注，偶尔会分心。遇到不明白的地方愿意向老师提问。";
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(reply(text));
+  const result = await generateDaily(
+    {
+      name: "郑小可",
+      operation: "generate",
+      style: "自然亲切",
+      emoji: false,
+      length: "详细",
+      feedback: { date: "2026-11-16", text: "", record },
+    },
+    env,
+  );
+  expect(result.status).toBe(200);
+  expect(result.body.source).toBe("ai");
+  expect(result.body.fallback).toBeUndefined();
+  expect(result.body.text).toContain("偶尔会分心");
+});
+
 it("同义改写算覆盖，合法的提醒后不会被当成编造", async () => {
   const paraphrase = cases.find((item) => item.name === "吴八岁")!;
   vi.spyOn(globalThis, "fetch").mockResolvedValue(reply(paraphrase.good));

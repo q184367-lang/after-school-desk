@@ -86,33 +86,57 @@ export const discipline: Record<string, string> = {
 };
 const EMOTION =
   /气死|懒|笨|磨蹭|粗心|调皮|不听话|多动|讨厌|烦死|差劲|蠢/;
+const EMOTION_PHRASES = [
+  "气死我了",
+  "气死了",
+  "气死",
+  "懒死了",
+  "懒得要死",
+  "懒得",
+  "笨死了",
+  "磨蹭了一个小时",
+  "磨蹭了",
+  "磨蹭",
+  "粗心",
+  "调皮",
+  "不听话",
+  "多动",
+  "讨厌",
+  "烦死了",
+  "差劲",
+];
+function danglingFragment(part: string) {
+  if (!part || part.length < 2) return true;
+  if (/(?:得|很|太|比较|有点)$/.test(part)) return true;
+  return /^(?:得|很|太|比较|有点)/.test(part) && part.length < 4;
+}
+function scrubClause(part: string) {
+  const original = part.trim();
+  if (!original) return "";
+  if (!EMOTION.test(original)) return original;
+  let next = original;
+  for (const phrase of EMOTION_PHRASES) next = next.split(phrase).join("");
+  // Don't cut 懒散 / 笨重 in the middle; drop the clause if the word remains.
+  next = next.replace(/懒(?![散惰])/g, "").replace(/笨(?![重拙])/g, "");
+  next = next
+    .replace(/一个字没写/g, "还没有开始写")
+    .replace(/没动笔/g, "还没有开始写")
+    .replace(/^(?:了|一个小时|很久|好久)+/, "")
+    .replace(/^[的啊呀呢吧\s]+/, "")
+    .trim();
+  if (!next || EMOTION.test(next) || danglingFragment(next)) return "";
+  return next;
+}
 /** Keep a factual note, and drop emotional or judgmental wording. */
 export function parentNote(event: string) {
   const raw = event.trim();
   if (!raw) return "";
   if (!EMOTION.test(raw)) return raw;
-  const clauses = raw
+  return raw
     .split(/[，,。！？；;\n]+/)
-    .map((part) =>
-      part
-        .replace(/气死我了|气死了|气死/g, "")
-        .replace(/懒死了|懒得要死|懒/g, "")
-        .replace(/笨死了|笨/g, "")
-        .replace(/磨蹭了一个小时|磨蹭了|磨蹭/g, "")
-        .replace(/粗心|调皮|不听话|多动|讨厌|烦死了|差劲|蠢/g, "")
-        .replace(/一个字没写/g, "还没有开始写")
-        .replace(/没动笔/g, "还没有开始写")
-        .replace(/^(?:了|一个小时|很久|好久)+/, "")
-        .replace(/^[的啊呀呢吧\s]+/, "")
-        .trim(),
-    )
-    .filter((part) => {
-      if (!part || EMOTION.test(part)) return false;
-      if (part.length < 4) return false;
-      if (/(?:得|很|太|比较|有点)$/.test(part)) return false;
-      return true;
-    });
-  return clauses.join("，");
+    .map(scrubClause)
+    .filter(Boolean)
+    .join("，");
 }
 const punctuate = (value: string) =>
   /[。！？!?]$/.test(value.trim()) ? value.trim() : `${value.trim()}。`;

@@ -15,7 +15,12 @@ export function stripDecorativeEmoji(text) {
   SUBJECT_ICONS.forEach((icon, index) => {
     output = output.split(icon).join(marks[index]);
   });
-  output = output.replace(/\p{Extended_Pictographic}|\u200D|\uFE0F/gu, "");
+  output = output.replace(/[0-9#*]\uFE0F?\u20E3/gu, "");
+  output = output.replace(
+    /\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F)*(?:\u200D\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F)*)*/gu,
+    "",
+  );
+  output = output.replace(/\p{Emoji_Modifier}|\uFE0F|\u20E3|\u200D/gu, "");
   marks.forEach((mark, index) => {
     output = output.split(mark).join(SUBJECT_ICONS[index]);
   });
@@ -77,12 +82,6 @@ const SYNONYMS = {
   应用题需要引导: ["应用题需要引导", "应用题时还需要引导", "需要引导"],
 };
 
-const HOMEWORK_CLAIMS = [
-  [/全部完成|都已完成|已全部完成/, "全部完成"],
-  [/基本完成|大部分完成/, "基本完成"],
-  [/部分未完成|还有部分作业|部分作业没有完成|部分作业没完成|一些作业未完成/, "部分未完成"],
-];
-
 const SUBJECTS = [
   ["语文", "chinese"],
   ["数学", "math"],
@@ -101,21 +100,25 @@ export function phrasesFor(label) {
   ];
 }
 
-/** A hit counts only when 不 / 不够 / 没有 does not sit immediately before it. */
-export function phraseMatches(text, phrase) {
+const COVERAGE_NEGATION = /(?:不够|没有|不)$/;
+const CLAIM_NEGATION =
+  /(?:不够|不是很|不怎么|不算|没那么|未能|没有|不太|未|没|不)$/;
+
+function findPhrase(text, phrase, negation) {
   if (!phrase) return false;
   let from = 0;
   while (from < text.length) {
     const at = text.indexOf(phrase, from);
     if (at < 0) return false;
-    const before = text.slice(0, at);
-    if (/(?:不够|没有|不)$/.test(before)) {
-      from = at + phrase.length;
-      continue;
-    }
-    return true;
+    if (!negation.test(text.slice(0, at))) return true;
+    from = at + phrase.length;
   }
   return false;
+}
+
+/** Coverage only ignores 不 / 不够 / 没有, so 尚未检查 and 部分未完成 still match. */
+export function phraseMatches(text, phrase) {
+  return findPhrase(text, phrase, COVERAGE_NEGATION);
 }
 
 function negatedPhrase(text, phrase) {
@@ -124,10 +127,14 @@ function negatedPhrase(text, phrase) {
   while (from < text.length) {
     const at = text.indexOf(phrase, from);
     if (at < 0) return false;
-    if (/(?:不够|没有|不)$/.test(text.slice(0, at))) return true;
+    if (CLAIM_NEGATION.test(text.slice(0, at))) return true;
     from = at + phrase.length;
   }
   return false;
+}
+
+function claimMatches(text, phrase) {
+  return phraseMatches(text, phrase) && !negatedPhrase(text, phrase);
 }
 
 function covered(text, label) {
@@ -215,17 +222,53 @@ function subjectAllowed(record, id, name) {
 
 function traitContradiction(text, field, selected, allowed) {
   if (!selected || selected === "未记录") return "";
+  if (field === "focus" && selected === "专注") {
+    if (text.includes("注意力不集中")) return "注意力不集中";
+    if (["分心", "走神"].some((phrase) => claimMatches(text, phrase)))
+      return "分心";
+    if (["专注", "注意力集中", "注意力比较集中"].some((phrase) => negatedPhrase(text, phrase)))
+      return "否定";
+    return "";
+  }
+  // “大部分时间比较专注，偶尔会分心” and “基本遵守纪律，偶尔会交谈” describe these options.
+  if (
+    (field === "focus" && selected === "偶尔分心") ||
+    (field === "discipline" && selected === "偶尔交谈")
+  )
+    return "";
   for (const claim of TRAIT_CLAIMS[field]) {
     if (claim.label === selected) {
-      if (claim.phrases.some((phrase) => negatedPhrase(text, phrase) && !phraseMatches(text, phrase)))
+      if (claim.phrases.some((phrase) => negatedPhrase(text, phrase) && !claimMatches(text, phrase)))
         return "否定";
       continue;
     }
     for (const phrase of claim.phrases) {
-      if (!phraseMatches(text, phrase)) continue;
+      if (!claimMatches(text, phrase)) continue;
       if (phraseMatches(allowed, phrase)) continue;
       return claim.label;
     }
+  }
+  return "";
+}
+
+function homeworkContradiction(text, homework) {
+  if (!homework || homework === "未核实") return "";
+  const groups = {
+    全部完成: ["全部完成", "都已完成", "已全部完成"],
+    基本完成: ["基本完成", "大部分完成", "大部分已完成", "大部分完成了"],
+    部分未完成: [
+      "部分未完成",
+      "部分作业没有完成",
+      "部分作业没完成",
+      "还有部分作业",
+      "部分尚未完成",
+    ],
+  };
+  const own = groups[homework] || [];
+  if (own.some((phrase) => negatedPhrase(text, phrase))) return "作业完成情况";
+  for (const [label, phrases] of Object.entries(groups)) {
+    if (label === homework) continue;
+    if (phrases.some((phrase) => claimMatches(text, phrase))) return "作业完成情况";
   }
   return "";
 }
@@ -264,9 +307,7 @@ export function inventedFact(text, record) {
   for (const [name, id] of SUBJECTS) {
     if (text.includes(name) && !subjectAllowed(record, id, name)) return name;
   }
-  for (const [pattern, label] of HOMEWORK_CLAIMS) {
-    if (pattern.test(text) && record.homework !== label) return "作业完成情况";
-  }
+  if (homeworkContradiction(text, record.homework)) return "作业完成情况";
   if (/尚未核实/.test(text) && !correctionUnverified(record)) return "尚未核实";
   return "";
 }
