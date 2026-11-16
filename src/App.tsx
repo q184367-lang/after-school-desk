@@ -36,6 +36,7 @@ import {
   SettingsPage,
 } from "./ui/Pages";
 import { Editor } from "./ui/Editor";
+import { ConfirmHost } from "./ui/ConfirmDialog";
 import { today } from "./domain";
 function boot() {
   let raw: string | null = null;
@@ -377,6 +378,7 @@ export default function App() {
               </nav>
             )}
           </div>
+          <ConfirmHost />
           {toast && (
             <div className="toast" role="status">
               <Check size={17} />

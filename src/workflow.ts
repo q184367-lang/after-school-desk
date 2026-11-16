@@ -32,6 +32,29 @@ export function makeDraft(f: Feedback, text: string): Feedback {
     updatedAt: new Date().toISOString(),
   };
 }
+export const isHandEdited = (f: Feedback) =>
+  !!f.teacherDraft && f.teacherDraft.text === f.text;
+
+export function restoreTeacherDraft(f: Feedback): Feedback {
+  if (f.status === "已发送" || !f.teacherDraft?.text)
+    throw Error("没有可恢复的改稿");
+  const next = { ...f, text: f.teacherDraft.text };
+  return {
+    ...next,
+    previousDraft:
+      f.text !== f.teacherDraft.text
+        ? {
+            text: f.text,
+            source: f.generatedFrom ?? JSON.stringify(f.record),
+          }
+        : f.previousDraft,
+    status: draftIsStale(next) ? "待审核" : "待发送",
+    copiedAt: null,
+    sentAt: null,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 export function restoreDraft(f: Feedback): Feedback {
   if (f.status === "已发送" || !f.previousDraft)
     throw Error("没有可恢复的草稿");

@@ -50,6 +50,8 @@ export interface Feedback {
   previousDraft?: { text: string; source?: string };
   copiedAt?: string | null;
   draftSource?: "ai" | "template";
+  /** The teacher's hand-edited parent text. Later regenerations do not replace it. */
+  teacherDraft?: { text: string };
 }
 export interface Data {
   version: 1;
@@ -279,6 +281,14 @@ export function validData(d: unknown): d is Data {
         typeof f.previousDraft.text !== "string" ||
         (f.previousDraft.source !== undefined &&
           typeof f.previousDraft.source !== "string"))
+    )
+      return false;
+    if (
+      f.teacherDraft !== undefined &&
+      (!f.teacherDraft ||
+        typeof f.teacherDraft !== "object" ||
+        Array.isArray(f.teacherDraft) ||
+        typeof f.teacherDraft.text !== "string")
     )
       return false;
     if (

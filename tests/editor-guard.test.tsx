@@ -1,0 +1,279 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { blank, initial, key, type Data, type Feedback } from "../src/domain";
+import { WorkbenchContext, type Stage } from "../src/store";
+import { Editor } from "../src/ui/Editor";
+import { ConfirmHost } from "../src/ui/ConfirmDialog";
+import { GrowthProvider } from "../src/ui/GrowthContext";
+
+const requestDailyAI = vi.hoisted(() => vi.fn());
+vi.mock("../src/ai-client", () => ({
+  CLIENT_AI_TIMEOUT_MS: 35000,
+  requestDailyAI: (...args: unknown[]) => requestDailyAI(...args),
+}));
+
+let root: Root;
+let host: HTMLDivElement;
+let saved: Data;
+const date = "2026-11-16";
+
+function feedback(text: string): Feedback {
+  const student = initial().students[0];
+  const f = blank(student.id, date);
+  f.text = text;
+  f.status = text ? "待发送" : "未记录";
+  f.draftSource = text ? "ai" : undefined;
+  f.generatedFrom = text ? JSON.stringify(f.record) : undefined;
+  return f;
+}
+
+function renderEditor(text: string, stage: "record" | "review" = "review") {
+  const student = initial().students[0];
+  const f = feedback(text);
+  let data = initial();
+  data = {
+    ...data,
+    localTeacherId: "local-test",
+    feedbacks: { [key(student.id, date)]: f },
+  };
+  saved = data;
+  const setData = (next: Data) => {
+    saved = next;
+    root.render(<Harness data={next} stage={stage} />);
+  };
+  function Harness({ data: current, stage: currentStage }: { data: Data; stage: "record" | "review" }) {
+    const put = (item: Feedback) => {
+      setData({
+        ...saved,
+        feedbacks: {
+          ...saved.feedbacks,
+          [key(item.studentId, item.date)]: {
+            ...item,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      });
+      return true;
+    };
+    return (
+      <WorkbenchContext.Provider
+        value={{
+          data: current,
+          date,
+          setDate: () => undefined,
+          page: "editor",
+          navigate: () => undefined,
+          open: () => undefined,
+          save: (next) => {
+            setData(next);
+            return true;
+          },
+          put,
+          rememberSent: () => undefined,
+          markCopied: () => true,
+          notify: () => undefined,
+          error: "",
+          exportData: () => undefined,
+          readOnly: false,
+        }}
+      >
+        <GrowthProvider>
+          <ConfirmHost />
+          <Editor
+            selection={{ id: student.id, date, stage: currentStage as Stage }}
+          />
+        </GrowthProvider>
+      </WorkbenchContext.Provider>
+    );
+  }
+  act(() => {
+    root.render(<Harness data={data} stage={stage} />);
+  });
+}
+
+function button(name: string) {
+  return [...document.querySelectorAll("button")].find(
+    (item) => item.textContent?.trim() === name,
+  ) as HTMLButtonElement | undefined;
+}
+function area() {
+  return document.querySelector(
+    "textarea[aria-label='反馈文案']",
+  ) as HTMLTextAreaElement;
+}
+function typeOne(extra = "！") {
+  const input = area();
+  const next = input.value + extra;
+  Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    "value",
+  )!.set!.call(input, next);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+beforeEach(() => {
+  (
+    globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+  requestDailyAI.mockReset();
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+it("未手改文案时四个替换动作都不确认", async () => {
+  renderEditor("原始反馈");
+  await act(async () => {
+    button("换个说法")!.click();
+  });
+  expect(button("先不换")).toBeUndefined();
+  expect(requestDailyAI).not.toHaveBeenCalled();
+
+  renderEditor("原始反馈");
+  await act(async () => {
+    button("应用语气与篇幅")!.click();
+  });
+  expect(button("先不换")).toBeUndefined();
+
+  requestDailyAI.mockResolvedValue({ text: "润色后的反馈" });
+  renderEditor("原始反馈");
+  await act(async () => {
+    button("AI 润色")!.click();
+  });
+  expect(button("先不换")).toBeUndefined();
+  expect(requestDailyAI).toHaveBeenCalledTimes(1);
+
+  requestDailyAI.mockClear();
+  renderEditor("原始反馈", "record");
+  await act(async () => {
+    button("AI 生成反馈")!.click();
+  });
+  expect(button("先不换")).toBeUndefined();
+  expect(button("取消")).toBeUndefined();
+  expect(requestDailyAI).toHaveBeenCalledTimes(1);
+});
+
+it("改一个字后，四个按钮都会确认，取消则不改文案也不请求", async () => {
+  for (const name of ["换个说法", "应用语气与篇幅", "AI 润色"] as const) {
+    requestDailyAI.mockClear();
+    renderEditor("原始反馈");
+    await act(async () => typeOne());
+    expect(area().value).toBe("原始反馈！");
+    await act(async () => {
+      button(name)!.click();
+    });
+    expect(document.body.textContent).toContain(
+      "你改过这条反馈，继续会替换成新的文字。改过的那一版会存成‘我的改稿’，可以随时恢复。",
+    );
+    await act(async () => {
+      button("先不换")!.click();
+    });
+    expect(area().value).toBe("原始反馈！");
+    expect(requestDailyAI).not.toHaveBeenCalled();
+  }
+
+  requestDailyAI.mockClear();
+  renderEditor("原始反馈");
+  await act(async () => typeOne());
+  await act(async () => {
+    button("填写信息")!.click();
+  });
+  await act(async () => {
+    button("AI 生成反馈")!.click();
+  });
+  expect(button("先不换")).toBeTruthy();
+  await act(async () => {
+    button("先不换")!.click();
+  });
+  expect(requestDailyAI).not.toHaveBeenCalled();
+  await act(async () => {
+    button("复制与发送")!.click();
+  });
+  expect(area().value).toBe("原始反馈！");
+});
+
+it("已有文字时生成超时保留原文并提示失败", async () => {
+  requestDailyAI.mockRejectedValue(new Error("AI 请求超时，请稍后重试"));
+  renderEditor("原来的反馈", "record");
+  await act(async () => {
+    button("AI 生成反馈")!.click();
+  });
+  expect(document.body.textContent).toContain(
+    "AI 这次没生成成功，原来的文字没有动，可以稍后再试。",
+  );
+  await act(async () => {
+    button("复制与发送")!.click();
+  });
+  expect(area().value).toBe("原来的反馈");
+});
+
+it("连续两次换个说法后仍能恢复老师改过的文字", async () => {
+  renderEditor("机器草稿");
+  await act(async () => typeOne("改"));
+  await act(async () => {
+    button("换个说法")!.click();
+  });
+  await act(async () => {
+    button("替换")!.click();
+  });
+  expect(area().value).not.toBe("机器草稿改");
+  await act(async () => {
+    button("换个说法")!.click();
+  });
+  expect(button("先不换")).toBeUndefined();
+  expect(area().value).not.toBe("机器草稿改");
+  await act(async () => {
+    button("恢复我的改稿")!.click();
+  });
+  expect(area().value).toBe("机器草稿改");
+});
+
+it("生成前先单独确认未保存积分，取消不会清掉选择", async () => {
+  requestDailyAI.mockResolvedValue({ text: "生成后的反馈" });
+  renderEditor("", "record");
+  await act(async () => {
+    [...document.querySelectorAll("summary")]
+      .find((item) => item.textContent?.includes("内部积分"))!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  for (const label of ["作业完成4分", "专注与自律3分", "自查与订正3分"]) {
+    await act(async () => {
+      (document.querySelector(`[aria-label='${label}']`) as HTMLButtonElement).click();
+    });
+  }
+  expect(
+    (document.querySelector("[aria-label='作业完成4分']") as HTMLButtonElement)
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  await act(async () => {
+    button("AI 生成反馈")!.click();
+  });
+  expect(document.body.textContent).toContain(
+    "还有积分没保存。先保存积分，再生成反馈？",
+  );
+  await act(async () => {
+    button("取消")!.click();
+  });
+  expect(requestDailyAI).not.toHaveBeenCalled();
+  expect(
+    (document.querySelector("[aria-label='作业完成4分']") as HTMLButtonElement)
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  await act(async () => {
+    button("AI 生成反馈")!.click();
+  });
+  await act(async () => {
+    button("保存并继续")!.click();
+  });
+  expect(requestDailyAI).toHaveBeenCalledTimes(1);
+  expect(Object.keys(saved.scores || {}).length).toBe(1);
+  expect(
+    Object.values(saved.scores || {})[0],
+  ).toMatchObject({ homeworkScore: 4, focusScore: 3, reviewScore: 3 });
+});

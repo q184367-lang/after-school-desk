@@ -1,5 +1,6 @@
 import { useLeaveGuard } from "../leave-guard";
-import { useState } from "react";
+import { registerScoreSession } from "../score-session";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, LockKeyhole } from "lucide-react";
 import {
   scoreDimensions,
@@ -73,16 +74,12 @@ function ScoreForm({
   });
   const [savedSignature, setSavedSignature] = useState(signature);
   const dirty = signature !== savedSignature;
-  useLeaveGuard(
-    dirty || busy,
-    "内部积分尚未保存。留在当前页面可继续编辑；确认离开将放弃未保存的选择。",
-  );
   const ready = values.every((v) => v !== undefined),
     totals = scoreTotals(values.map((v) => v ?? null));
   const save = async () => {
     if (!ready) {
       setError("请逐项评分或选择不适用");
-      return;
+      return false;
     }
     setBusy(true);
     setError("");
@@ -98,14 +95,27 @@ function ScoreForm({
         context,
       };
       assertScore(input);
-      if (await saveDaily(input)) setSavedSignature(signature);
-      else setError("积分未保存，请检查提示并重试；当前选择仍保留。");
+      if (await saveDaily(input)) {
+        setSavedSignature(signature);
+        return true;
+      }
+      setError("积分未保存，请检查提示并重试；当前选择仍保留。");
+      return false;
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败");
+      return false;
     } finally {
       setBusy(false);
     }
   };
+  const sessionApi = useRef({ dirty: false, save });
+  sessionApi.current.dirty = dirty;
+  sessionApi.current.save = save;
+  useEffect(() => registerScoreSession(sessionApi.current), []);
+  useLeaveGuard(
+    dirty || busy,
+    "内部积分尚未保存。留在当前页面可继续编辑；确认离开将放弃未保存的选择。",
+  );
   return (
     <details className="score-module surface" open={expanded || undefined}>
       <summary>

@@ -1,4 +1,6 @@
 import { CLIENT_AI_TIMEOUT_MS, requestDailyAI } from "../ai-client";
+import { askConfirm } from "../confirm";
+import { getScoreSession } from "../score-session";
 import { confirmLeave } from "../leave-guard";
 import { ScoreCard } from "./ScoreCard";
 import { isAfterSchool } from "../weekly";
@@ -36,11 +38,11 @@ import { selectSubjectCheck } from "../SubjectChecks";
 import { QuickNotes } from "../QuickNotes";
 import {
   changeRecord,
-  makeDraft,
   readyDraft,
   confirmFeedbackSent,
-  restoreDraft,
+  restoreTeacherDraft,
   draftIsStale,
+  isHandEdited,
 } from "../workflow";
 import { compactFeedback } from "../feedback";
 import { timeLabel } from "./Common";
@@ -73,9 +75,13 @@ export function Editor({
     [busy, setBusy] = useState(false),
     [token, setToken] = useState(""),
     [aiError, setAiError] = useState(""),
+    [banner, setBanner] = useState(""),
     [lastAiAction, setLastAiAction] = useState<"generate" | "polish">(
       "generate",
     );
+  const keptTextMessage =
+    "AI 这次没生成成功，原来的文字没有动，可以稍后再试。";
+  const templateNotice = "本次用基础模板生成，发给家长前请再看一眼。";
   const latest = useRef(f),
     request = useRef<AbortController | null>(null);
   latest.current = f;
@@ -108,22 +114,44 @@ export function Editor({
       notify(String(e));
     }
   };
-  const generateTemplate = () => {
-    if (!confirmLeave()) return;
+  const confirmScores = async () => {
+    const pending = getScoreSession();
+    if (!pending?.dirty) return true;
+    const saveFirst = await askConfirm({
+      message: "还有积分没保存。先保存积分，再生成反馈？",
+      confirmLabel: "保存并继续",
+      cancelLabel: "取消",
+    });
+    if (!saveFirst) return false;
+    return pending.save();
+  };
+  const confirmHandEdit = async (current: Feedback) => {
+    if (!isHandEdited(current)) return true;
+    return askConfirm({
+      message:
+        "你改过这条反馈，继续会替换成新的文字。改过的那一版会存成‘我的改稿’，可以随时恢复。",
+      confirmLabel: "替换",
+      cancelLabel: "先不换",
+    });
+  };
+  const generateTemplate = async () => {
+    if (!(await confirmScores())) return;
+    if (!(await confirmHandEdit(latest.current))) return;
+    const current = latest.current;
     try {
       let text = template(
         student.name,
-        f,
+        current,
         style,
         data.settings.emoji,
-        f.generationCount || 0,
+        current.generationCount || 0,
         length,
       );
       if (
         put({
-          ...readyDraft(f, text),
+          ...readyDraft(current, text),
           draftSource: "template",
-          generationCount: (f.generationCount || 0) + 1,
+          generationCount: (current.generationCount || 0) + 1,
         })
       ) {
         setStage("review");
@@ -134,16 +162,19 @@ export function Editor({
     }
   };
   const generateAI = async () => {
-    if (!confirmLeave()) return;
+    if (!(await confirmScores())) return;
+    if (!(await confirmHandEdit(latest.current))) return;
+    const source = latest.current;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     const signature = (value: Feedback) =>
       JSON.stringify({ ...value, updatedAt: undefined });
-    const snapshot = signature(f);
+    const snapshot = signature(source);
     const timeout = setTimeout(() => controller.abort(), CLIENT_AI_TIMEOUT_MS);
     setBusy(true);
     setAiError("");
+    setBanner("");
     setLastAiAction("generate");
     let failureReason = "";
     let aiText = "";
@@ -153,7 +184,7 @@ export function Editor({
       const result = await requestDailyAI(
         {
           name: student.name,
-          feedback: f,
+          feedback: source,
           style,
           emoji: data.settings.emoji,
           operation: "generate",
@@ -173,13 +204,18 @@ export function Editor({
     }
     if (request.current !== controller) return;
     setBusy(false);
-    setAiError(failureReason);
     if (signature(latest.current) !== snapshot) {
       notify("记录已更新，已丢弃本次生成结果");
       return;
     }
+    const current = latest.current;
+    if ((fallback || !aiText) && current.text.trim()) {
+      setBanner(keptTextMessage);
+      setAiError("");
+      notify(keptTextMessage);
+      return;
+    }
     try {
-      const current = latest.current;
       const localText = template(
         student.name,
         current,
@@ -190,6 +226,7 @@ export function Editor({
       );
       const usedTemplate = fallback || !aiText;
       const text = usedTemplate ? (fallback && aiText ? aiText : localText) : aiText;
+      if (failureReason) setAiError(failureReason);
       if (
         put({
           ...readyDraft(current, text),
@@ -201,7 +238,7 @@ export function Editor({
         window.scrollTo(0, 0);
         notify(
           usedTemplate
-            ? "本次用基础模板生成，发给家长前请再看一眼。"
+            ? templateNotice
             : `${model === "qwen-plus" ? "千问 Plus（备用）" : "千问 Flash"} 已生成，请核对事实`,
         );
       }
@@ -222,6 +259,7 @@ export function Editor({
               source: f.generatedFrom ?? JSON.stringify(f.record),
             }
           : undefined),
+      ...(manual ? { teacherDraft: { text } } : {}),
       generatedFrom: manual ? JSON.stringify(f.record) : f.generatedFrom,
       status: "待发送",
       sentAt: null,
@@ -270,19 +308,23 @@ export function Editor({
       notify("服务访问口令不正确，请检查后重试");
       return;
     }
+    if (!(await confirmScores())) return;
+    if (!(await confirmHandEdit(latest.current))) return;
+    const source = latest.current;
     setAiError("");
+    setBanner("");
     setLastAiAction("polish");
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    const snapshot = JSON.stringify(f),
+    const snapshot = JSON.stringify(source),
       timer = setTimeout(() => controller.abort(), CLIENT_AI_TIMEOUT_MS);
     setBusy(true);
     try {
       const result = await requestDailyAI(
         {
           name: student.name,
-          feedback: f,
+          feedback: source,
           style,
           emoji: data.settings.emoji,
           operation: "polish",
@@ -295,7 +337,12 @@ export function Editor({
         notify("记录已更新，已丢弃本次 AI 结果");
         return;
       }
-      if (put({ ...readyDraft(f, result.text), draftSource: "ai" }))
+      if (result.fallback) {
+        setBanner(keptTextMessage);
+        notify(keptTextMessage);
+        return;
+      }
+      if (put({ ...readyDraft(latest.current, result.text), draftSource: "ai" }))
         notify(
           `${result.model === "qwen-plus" ? "千问 Plus（备用）" : result.model === "qwen-flash" ? "千问 Flash" : "AI"} 润色已生成，请核对事实`,
         );
@@ -312,13 +359,15 @@ export function Editor({
   };
   return (
     <div className="editor-page">
-      {aiError && (
+      {(banner || aiError) && (
         <div className="ai-error" role="alert">
           <span>
-            {aiError}。
-            {lastAiAction === "polish"
-              ? "原文已保留。"
-              : "当前可使用本地模板。"}
+            {banner ||
+              `${aiError}。${
+                lastAiAction === "polish"
+                  ? "原文已保留。"
+                  : "当前可使用本地模板。"
+              }`}
           </span>
           <button
             disabled={busy || locked || readOnly}
@@ -607,9 +656,7 @@ export function Editor({
               </p>
             )}
             {f.draftSource === "template" && (
-              <p className="muted">
-                本次用基础模板生成，发给家长前请再看一眼。
-              </p>
+              <p className="muted">{templateNotice}</p>
             )}
             <fieldset disabled={locked || busy || readOnly}>
               <div className="draft-options">
@@ -652,7 +699,7 @@ export function Editor({
                 应用语气与篇幅
               </button>
               <p className="muted">
-                选择后点击应用，会更新草稿；可恢复上一版。
+                选择后点击应用，会更新草稿；改过的文字可以恢复。
               </p>
               <textarea
                 className="feedback-text"
@@ -671,30 +718,18 @@ export function Editor({
                   {stale ? "更新草稿" : "换个说法"}
                 </button>
                 <button
-                  disabled={!f.previousDraft}
+                  disabled={!f.teacherDraft?.text || f.teacherDraft.text === f.text}
                   onClick={() => {
                     try {
-                      if (
-                        put(
-                          (() => {
-                            const restored = restoreDraft(f);
-                            return {
-                              ...restored,
-                              status: draftIsStale(restored)
-                                ? "待审核"
-                                : "待发送",
-                            } as Feedback;
-                          })(),
-                        )
-                      )
-                        notify("已恢复上一版，请核对后复制");
+                      if (put(restoreTeacherDraft(f)))
+                        notify("已恢复我的改稿，请核对后复制");
                     } catch (e) {
                       notify(String(e));
                     }
                   }}
                 >
                   <RotateCcw size={16} />
-                  恢复上一版
+                  恢复我的改稿
                 </button>
               </div>
             </fieldset>

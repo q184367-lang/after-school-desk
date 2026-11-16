@@ -49,7 +49,7 @@ it("旧数据保持可读，扩展元数据保存后可读，损坏类型拒绝"
   expect(validData(d)).toBe(false);
 });
 
-import { readyDraft, confirmFeedbackSent } from "../src/workflow";
+import { readyDraft, confirmFeedbackSent, restoreTeacherDraft } from "../src/workflow";
 it("简化流程生成即待发送，确认发送时无单独审核前置", () => {
   const f = readyDraft(blank("a", "2026-11-06"), "老师可核对和编辑的文案");
   expect(f.status).toBe("待发送");
@@ -58,6 +58,28 @@ it("简化流程生成即待发送，确认发送时无单独审核前置", () =
   expect(sent.status).toBe("已发送");
   expect(sent.sentAt).toBeTruthy();
   expect(sent.date).toBe("2026-11-06");
+});
+it("手改稿独立保存，连续换说法后仍能恢复，旧记录没有该字段也能读取", () => {
+  const d = initial();
+  let f = readyDraft(blank(d.students[0].id, "2026-11-16"), "机器草稿");
+  d.feedbacks[key(f.studentId, f.date)] = f;
+  expect(validData(d)).toBe(true);
+  f = {
+    ...f,
+    text: "机器草稿改",
+    teacherDraft: { text: "机器草稿改" },
+    generatedFrom: JSON.stringify(f.record),
+  };
+  f = readyDraft(f, "说法一");
+  f = readyDraft(f, "说法二");
+  expect(f.text).toBe("说法二");
+  expect(f.previousDraft?.text).toBe("说法一");
+  expect(f.teacherDraft?.text).toBe("机器草稿改");
+  expect(restoreTeacherDraft(f).text).toBe("机器草稿改");
+  d.feedbacks[key(f.studentId, f.date)] = f;
+  expect(validData(d)).toBe(true);
+  f.teacherDraft = { text: 3 } as never;
+  expect(validData(d)).toBe(false);
 });
 it("旧待审核文案可直接确认发送，但空文案和过期草稿仍不能发送", () => {
   const old = makeDraft(blank("a", "2026-11-06"), "旧文案");

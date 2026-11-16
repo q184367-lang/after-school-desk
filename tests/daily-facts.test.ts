@@ -1,7 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { blank, template } from "../src/domain";
 import { CLIENT_AI_TIMEOUT_MS, SERVER_AI_BUDGET_MS } from "../src/ai-budget";
+// @ts-expect-error JavaScript service boundary
 import { DAILY_PROMPT } from "../server/ai-prompt.mjs";
+// @ts-expect-error JavaScript service boundary
 import { stripDecorativeEmoji } from "../server/fact-check.mjs";
 // @ts-expect-error JavaScript service boundary
 import { generateDaily } from "../server/ai.mjs";
