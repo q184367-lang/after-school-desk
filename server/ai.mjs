@@ -169,7 +169,7 @@ const retryGuidance = {
   missing_checked_fact: "逐项对照 wordingHints，把漏掉的勾选项补齐。missingFacts中列出具体遗漏项和已认可的措辞，须保留其含义；建议类合并表达，不可省略。",
 };
 const correctionPrompt =
-  "上次生成的文案未通过核对。这次使用 referenceDraft 作为底稿，逐条保留事实与对应科目。只做轻量的语序和衔接调整，保留选项原词或底稿的对应表述。可以省略未勾选的可选建议和评价，但必须保留所有已勾选的需要关注项；可合并成一句建议。";
+  "上次生成的文案未通过核对。referenceDraft仅用于核对观察事实，不是要复制的成品模板。把missingFacts融入正文，requiredLearningNotes原句独立保留，不省略句中的学科或时间词，不改写一遍后又重复抄原句。重试仍须给出针对当天困难的具体建议，依据具体学习情况及suggestionPlan，避开近期已用做法；不能以检查为由取消建议或套用固定模板结尾。全部已选关注项仍须保留，可合并表达。";
 
 export async function generateDaily(input, env) {
   let context;
@@ -244,6 +244,7 @@ export async function generateDaily(input, env) {
     ...context,
     wordingHints: dailyWordingHints(context.record),
     suggestionPlan,
+    requiredLearningNotes: Object.entries(context.record.subjectChecks || {}).filter(([,check])=>check.learningNote?.trim()).map(([subject,check])=>({subject,text:check.learningNote.trim()})),
   };
   // One attempt, then a single retry. A lone configured model is retried once.
   const attempts =
@@ -261,7 +262,7 @@ export async function generateDaily(input, env) {
     const input = {
       ...modelInput,
       ...(issue ? {missingFacts} : {}),
-      ...(issue && context.operation === "generate" ? {referenceDraft: renderReference(context)} : {}),
+      ...(issue && context.operation === "generate" ? {referenceDraft: renderReference({...context, record:{...context.record,improvements:[]}})} : {}),
     };
     try {
       const upstream = await fetch(config.endpoint, {

@@ -132,3 +132,8 @@ it('补回带句号的具体记录不产生双句号，提示模型直接保留�
  const result=await generateDaily({name:'虚拟学生',feedback:{studentId:'s',date:'2026-11-17',record:{subjectChecks:{math:{homeworkStatus:'已完成',learningNote:'最后一问漏写单位。'}}}},operation:'generate',style:'自然亲切',emoji:false},env);
  expect(result.body.source).toBe('ai');expect(result.body.text).toContain('最后一问漏写单位。');expect(result.body.text).not.toContain('。。');expect(request.messages[0].content).toContain('直接保留learningNote中的事件原句');
 });
+it('重试参考只保留观察事实，不以固定模板建议覆盖个性化动作',async()=>{
+ const calls:any[]=[];vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{calls.push(JSON.parse(init.body));return Response.json({choices:[{message:{content:calls.length===1?'数学作业基本完成。':'数学作业基本完成。最后一问漏读了要求。建议动笔前把题目要求读完整。'}}]})}));
+ await generateDaily({name:'虚拟学生',feedback:{studentId:'s',date:'2026-11-17',record:{subjectChecks:{math:{homeworkStatus:'基本完成',learningNote:'最后一问漏读了要求。'}},improvements:['审题习惯']}},operation:'generate',style:'自然亲切',emoji:false},env);
+ const retry=JSON.parse(calls[1].messages[1].content);expect(retry.referenceDraft).not.toContain('建议：');expect(retry.requiredLearningNotes[0].text).toBe('最后一问漏读了要求。');expect(calls[1].messages[0].content).toContain('重试仍须给出针对当天困难的具体建议');
+});
