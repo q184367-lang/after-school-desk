@@ -1,3 +1,4 @@
+import { effectiveObservation, subjectStatusText } from "./subject-record.ts";
 import { formatParentText } from "./text-format.ts";
 import { chooseAdvice } from "./advice-variants.ts";
 import type { Feedback, Style } from "./domain";
@@ -152,7 +153,7 @@ export function createFeedback(
   variant = 0,
   length: "简短" | "详细" = "详细",
 ) {
-  const r = f.record,
+  const r = effectiveObservation(f.record),
     v = ((variant % 3) + 3) % 3,
     professional = style === "简洁专业";
   const hw: Record<string, string[]> = {
@@ -249,11 +250,11 @@ export function createFeedback(
       rate <= 100
         ? `${s.name}作业正确率为${rate}%`
         : "";
-    const status = checked
+    const status = subjectStatusText(s.name, check?.homeworkStatus) || (checked
       ? `${s.name}作业${checked}${corrected ? "，" + corrected : ""}`
       : numeric ? numeric + (corrected ? "，" + corrected : "")
-      : corrected ? `${s.name}作业${corrected}` : "";
-    const observations = (details[s.id] || []).map((item) => sentences[item] || item);
+      : corrected ? `${s.name}作业${corrected}` : "");
+    const observations = [...(details[s.id] || []).map((item) => sentences[item] || item), parentNote(check?.learningNote || "")].filter(Boolean);
     if (!status && !observations.length) return [];
     const icon = { chinese: "📖", math: "🔢", english: "🔤" }[s.id];
     const extra = observations.map((value) => status && value.startsWith(s.name) ? value.slice(s.name.length) : value);

@@ -1,3 +1,4 @@
+import { effectiveObservation, homeworkStatuses } from "./subject-record";
 import type { Data, Feedback, Observation, Style } from "./domain.ts";
 import { validDate } from "./growth.ts";
 export interface WeeklySource {
@@ -62,6 +63,7 @@ export function cleanRecord(
   r: Partial<Observation> | undefined,
 ): Partial<Observation> {
   if (!r) return {};
+  r = effectiveObservation(r);
   return {
     homework: scalar(r.homework, [
       "全部完成",
@@ -101,6 +103,8 @@ export function cleanRecord(
               return [
                 k,
                 {
+                  homeworkStatus: homeworkStatuses.includes(c.homeworkStatus!) ? c.homeworkStatus : undefined,
+                  learningNote: typeof c.learningNote === "string" ? parentText(c.learningNote).slice(0,1000) : undefined,
                   inspection: [
                     "全部正确",
                     "少量错题",
@@ -157,6 +161,7 @@ export function hasWeeklyFacts(text: string, record?: Partial<Observation>) {
     Object.values(r.details || {}).some((v) => v.length) ||
     Object.values(r.subjectChecks || {}).some(
       (v) =>
+        v.homeworkStatus || v.learningNote ||
         (v.inspection && v.inspection !== "尚未检查") ||
         (v.correction && v.correction !== "未核实"),
     )

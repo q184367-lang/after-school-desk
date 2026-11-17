@@ -1,3 +1,4 @@
+import { homeworkStatuses, type HomeworkStatus } from "./subject-record";
 import { validScore, type DailyScore } from "./growth";
 import { validWeekly, type WeeklyFeedback } from "./weekly";
 import { createFeedback } from "./feedback";
@@ -20,6 +21,8 @@ export interface Student {
   createdAt: string;
 }
 export interface SubjectCheck {
+  homeworkStatus?: HomeworkStatus;
+  learningNote?: string;
   inspection?: Inspection;
   correction?: Correction;
 }
@@ -223,8 +226,10 @@ export function validData(d: unknown): d is Data {
           typeof check !== "object" ||
           Array.isArray(check) ||
           Object.keys(check).some(
-            (k) => !["inspection", "correction"].includes(k),
+            (k) => !["inspection", "correction", "homeworkStatus", "learningNote"].includes(k),
           ) ||
+          (check.homeworkStatus !== undefined && !homeworkStatuses.includes(check.homeworkStatus)) ||
+          (check.learningNote !== undefined && (typeof check.learningNote !== "string" || check.learningNote.length > 1000)) ||
           (check.inspection !== undefined &&
             !inspectionOptions.includes(check.inspection)) ||
           (check.correction !== undefined &&
