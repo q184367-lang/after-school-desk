@@ -24,3 +24,8 @@ it('遗漏事实重试提供具体缺失项与认可措辞，不再要求省略�
  const r=await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成',improvements:['检查习惯','审题习惯']}},operation:'generate',style:'自然亲切',emoji:false},env);
  expect(r.body.source).toBe('ai');const retry=JSON.parse(calls[1].messages[1].content);expect(retry.missingFacts.map((v:any)=>v.label)).toEqual(['检查习惯','审题习惯']);expect(retry.missingFacts[0].wording).toContain('做完后留一点时间自己检查');expect(calls[1].messages[0].content).not.toContain('省略可选的建议');
 });
+it('两次自然改写仍遗漏时，只补回已选事实再校验，不丢弃整篇AI文案',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({choices:[{message:{content:'今天作业全部完成。'}}]})));
+ const r=await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成',handwriting:'基本工整',improvements:['检查习惯','审题习惯']}},operation:'generate',style:'自然亲切',emoji:false},env);
+ expect(r.body.source).toBe('ai');expect(r.body.text).toContain('今天作业全部完成。');expect(r.body.text).toContain('书写基本工整');expect(r.body.text).toContain('做完后留一点时间自己检查');expect(r.body.text).toContain('动笔前把题目要求读完整');expect(r.body.factsRestored).toBe(true);
+});

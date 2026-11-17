@@ -4,7 +4,7 @@ import { CLIENT_AI_TIMEOUT_MS, SERVER_AI_BUDGET_MS } from "../src/ai-budget";
 // @ts-expect-error JavaScript service boundary
 import { DAILY_PROMPT } from "../server/ai-prompt.mjs";
 // @ts-expect-error JavaScript service boundary
-import { stripDecorativeEmoji } from "../server/fact-check.mjs";
+import { stripDecorativeEmoji, dailyFeedbackIssue } from "../server/fact-check.mjs";
 // @ts-expect-error JavaScript service boundary
 import { generateDaily } from "../server/ai.mjs";
 
@@ -264,7 +264,10 @@ it("漏写、编造和装饰表情不会原样返回，超时和校验失败改�
     fetchMock.mockResolvedValue(reply(item.omit));
     const omitted = await generateDaily(inputOf(item), env);
     expect(omitted.status, item.name).toBe(200);
-    expect(omitted.body.source, item.name).toBe("template");
+    if (omitted.body.source === "ai") {
+      expect(omitted.body.factsRestored, item.name).toBe(true);
+      expect(dailyFeedbackIssue(omitted.body.text, item.name, item.record)).toBe("");
+    } else expect(omitted.body.source, item.name).toBe("template");
     expect(fetchMock, item.name).toHaveBeenCalledTimes(2);
 
     fetchMock.mockReset();

@@ -228,7 +228,7 @@ export async function generateDaily(input, env) {
       : [config.models[0], config.models[0]];
   let issue = "";
   let missingFacts = [];
-  for (const model of attempts) {
+  for (const [attemptIndex, model] of attempts.entries()) {
     if (remaining() < 1500) break;
     const systemPrompt =
       [DAILY_PROMPT, NATURAL_WRITING, WECHAT_PATTERNS, DAILY_TASKS[context.operation], layout, issue && (context.operation === "generate" ? correctionPrompt : "上次改写未通过事实检查。仍以原draft为底稿，只修正未通过的部分，不用模板替换人工修改。"), retryGuidance[issue]]
@@ -275,7 +275,18 @@ export async function generateDaily(input, env) {
       if (!context.emoji) text = stripDecorativeEmoji(text);
       text = normalizeSubjectHeadings(text);
       issue = dailyFeedbackIssue(text, context.name, context.record);
-      if (issue) { missingFacts = missingDailyFacts(text, context.record); continue; }
+      if (issue) {
+        missingFacts = missingDailyFacts(text, context.record);
+        if (issue === "missing_checked_fact" && attemptIndex === attempts.length - 1 && missingFacts.length) {
+          // Only restore known selected facts; never repair contradictory or invented claims.
+          const factual = missingFacts.filter((item) => !context.record.improvements?.includes(item.label));
+          const suggestions = missingFacts.filter((item) => context.record.improvements?.includes(item.label));
+          const repaired = [text.trim(), ...factual.map((item) => item.wording + "。"), suggestions.length ? "建议：" + suggestions.map((item) => item.wording).join("；") + "。" : ""].filter(Boolean).join("\n\n");
+          if (!dailyFeedbackIssue(repaired, context.name, context.record))
+            return {status: 200, body: {text: repaired, model, source: "ai", factsRestored: true}};
+        }
+        continue;
+      }
       return { status: 200, body: { text: text.trim(), model, source: "ai" } };
     } catch {
       /* Timeout, network, or a broken payload can use the one retry. */
