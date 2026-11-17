@@ -1,0 +1,16 @@
+import {it,expect,vi,afterEach} from 'vitest';
+// @ts-expect-error service module
+import {generateDaily} from '../server/ai.mjs';
+const env={AI_API_KEY:'virtual',AI_BASE_URL:'https://example.invalid/v1',AI_MODEL:'qwen-flash'};
+afterEach(()=>vi.unstubAllGlobals());
+it('语气调整传入当前人工文案、任务与长度，不传入内部积分',async()=>{
+ let sent:any;
+ vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{sent=JSON.parse(init.body);return Response.json({choices:[{message:{content:'今天作业全部完成。'}}]})}));
+ const result=await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成',scores:10},text:'今天作业都做完了。'},operation:'restyle',style:'温和鼓励',length:'简短',emoji:false},env);
+ expect(result.body.source).toBe('ai');const context=JSON.parse(sent.messages[1].content);expect(context.operation).toBe('restyle');expect(context.draft).toBe('今天作业都做完了。');expect(JSON.stringify(sent)).not.toContain('scores');expect(sent.messages[0].content).toContain('保留');
+});
+it('润色仍以当前文本为底稿，提示词含人工修改保护和少套话规则',async()=>{
+ let sent:any;vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{sent=JSON.parse(init.body);return Response.json({choices:[{message:{content:'今天作业全部完成。'}}]})}));
+ const result=await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成'},text:'今天作业都做完了。'},operation:'polish',style:'自然亲切',emoji:false},env);
+ expect(result.body.source).toBe('ai');expect(sent.messages[0].content).toContain('人工修改');expect(sent.messages[0].content).toContain('整体表现良好');expect(JSON.parse(sent.messages[1].content).draft).toBe('今天作业都做完了。');
+});

@@ -1,4 +1,4 @@
-import { DAILY_PROMPT } from "./ai-prompt.mjs";
+import { DAILY_PROMPT, DAILY_TASKS, NATURAL_WRITING } from "./ai-prompt.mjs";
 import {
   dailyFeedbackIssue,
   dailyWordingHints,
@@ -174,9 +174,9 @@ export async function generateDaily(input, env) {
       typeof feedback.date !== "string" ||
       !/^\d{4}-\d{2}-\d{2}$/.test(feedback.date) ||
       (operation !== undefined &&
-        !["generate", "polish"].includes(operation)) ||
+        !["generate", "polish", "restyle"].includes(operation)) ||
       (length !== undefined && !["简短", "详细"].includes(length)) ||
-      (operation === "polish" &&
+      (["polish", "restyle"].includes(operation) &&
         (typeof feedback.text !== "string" ||
           !feedback.text.trim() ||
           feedback.text.length > 5000))
@@ -184,12 +184,13 @@ export async function generateDaily(input, env) {
       throw Error("input");
     context = {
       name,
+      operation: operation || "generate",
       date: feedback.date,
       record: parentRecord(feedback.record),
       style,
       emoji: !!emoji,
       length: length || "简短",
-      ...(operation === "polish" ? { draft: feedback.text } : {}),
+      ...(["polish", "restyle"].includes(operation) ? { draft: feedback.text } : {}),
     };
   } catch {
     return failure(400, "INVALID_INPUT", "请求格式不正确，请检查记录后重试");
@@ -209,7 +210,7 @@ export async function generateDaily(input, env) {
         context.record.event?.includes(s.name),
     )
     .map((s) => s.name);
-  const layout = `本次允许输出的科目行仅有：${allowedSubjects.join("、") || "无（不输出任何科目行）"}。其他科目整行省略。只输出姓名问候、有事实的正文和可选的一句建议。`;
+  const layout = `本次允许输出的科目行仅有：${allowedSubjects.join("、") || "无（不输出任何科目行）"}。其他科目整行省略。只输出有事实的正文和可选的一句建议，问候可省略。`;
   const config = aiConfiguration(env);
   if (!config)
     return failure(503, "AI_NOT_CONFIGURED", "AI 未配置，请使用基础模板");
@@ -228,10 +229,10 @@ export async function generateDaily(input, env) {
   for (const model of attempts) {
     if (remaining() < 1500) break;
     const systemPrompt =
-      [DAILY_PROMPT, layout, issue && correctionPrompt, retryGuidance[issue]]
+      [DAILY_PROMPT, NATURAL_WRITING, DAILY_TASKS[context.operation], layout, issue && (context.operation === "generate" ? correctionPrompt : "上次改写未通过事实检查。仍以原draft为底稿，只修正未通过的部分，不用模板替换人工修改。"), retryGuidance[issue]]
         .filter(Boolean)
         .join("\n");
-    const input = issue
+    const input = issue && context.operation === "generate"
       ? { ...modelInput, referenceDraft: renderReference(context) }
       : modelInput;
     try {

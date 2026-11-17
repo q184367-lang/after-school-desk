@@ -76,7 +76,7 @@ export function Editor({
     [token, setToken] = useState(""),
     [aiError, setAiError] = useState(""),
     [banner, setBanner] = useState(""),
-    [lastAiAction, setLastAiAction] = useState<"generate" | "polish">(
+    [lastAiAction, setLastAiAction] = useState<"generate" | "polish" | "restyle">(
       "generate",
     );
   const keptTextMessage =
@@ -334,7 +334,7 @@ export function Editor({
       notify("复制失败，请在文案中手动选择并复制");
     }
   };
-  const polish = async () => {
+  const polish = async (operation: "polish" | "restyle" = "polish") => {
     if (flight.current) return;
     flight.current = true;
     try {
@@ -347,7 +347,7 @@ export function Editor({
     const source = latest.current;
     setAiError("");
     setBanner("");
-    setLastAiAction("polish");
+    setLastAiAction(operation);
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -361,7 +361,7 @@ export function Editor({
           feedback: source,
           style,
           emoji: data.settings.emoji,
-          operation: "polish",
+          operation,
           length,
         },
         controller.signal,
@@ -406,7 +406,7 @@ export function Editor({
           <span>
             {banner ||
               `${aiError}。${
-                lastAiAction === "polish"
+                lastAiAction !== "generate"
                   ? "原文已保留。"
                   : "当前可使用本地模板。"
               }`}
@@ -414,10 +414,10 @@ export function Editor({
           <button
             disabled={busy || locked || readOnly}
             onClick={() =>
-              lastAiAction === "polish" ? polish() : generateAI()
+              lastAiAction !== "generate" ? polish(lastAiAction) : generateAI()
             }
           >
-            重试 AI {lastAiAction === "polish" ? "润色" : "生成"}
+            重试 AI {lastAiAction === "restyle" ? "调整语气" : lastAiAction === "polish" ? "润色" : "生成"}
           </button>
         </div>
       )}
@@ -736,9 +736,9 @@ export function Editor({
               <button
                 type="button"
                 className="secondary wide"
-                onClick={generateTemplate}
+                onClick={() => void polish("restyle")}
               >
-                应用语气与篇幅
+                AI 应用语气与篇幅
               </button>
               <p className="muted">
                 选择后点击应用，会更新草稿；改过的文字可以恢复。
@@ -751,7 +751,7 @@ export function Editor({
                 onChange={(e) => editText(e.target.value)}
               />
               <div className="draft-actions">
-                <button className="ai-polish-action" onClick={polish} disabled={busy || !f.text.trim()}>
+                <button className="ai-polish-action" onClick={() => void polish()} disabled={busy || !f.text.trim()}>
                   <Sparkles size={15} />
                   {busy ? "润色中…" : "AI 润色"}
                 </button>

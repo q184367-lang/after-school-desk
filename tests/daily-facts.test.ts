@@ -29,7 +29,7 @@ const cases = [
     name: "林一一",
     record: { ...base },
     good: "林一一家长您好！今天老师暂时没有记录更多细节，有需要可以随时和我沟通。",
-    omit: "你好",
+    omit: "今天你完成了作业",
     templateHas: ["林一一家长您好"],
     templateLacks: ["尚未核实", "全部完成", "专注", "建议"],
   },

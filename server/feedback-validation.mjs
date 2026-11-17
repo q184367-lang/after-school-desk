@@ -1,6 +1,6 @@
 // Basic guardrails complement, but cannot replace, the teacher's factual review.
 export function validParentFeedback(text, name, record) {
-  if (typeof text !== "string" || !text.trim() || !text.includes(`${name}家长`)) return false;
+  if (typeof text !== "string" || !text.trim()) return false;
   if (/(?:今天你|你完成|你表现|你学习|同学你好)/.test(text)) return false;
   const input = JSON.stringify(record);
   const hasObservation = (value) => typeof value === "string" && value !== "未记录" && value !== "未核实" && value.trim() !== "";

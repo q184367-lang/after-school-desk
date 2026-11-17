@@ -138,10 +138,13 @@ it("未手改文案时四个替换动作都不确认", async () => {
 
   renderEditor("原始反馈");
   await act(async () => {
-    button("应用语气与篇幅")!.click();
+    requestDailyAI.mockResolvedValue({ text: "调整后的反馈" });
+    button("AI 应用语气与篇幅")!.click();
   });
   expect(button("先不换")).toBeUndefined();
 
+  expect(requestDailyAI.mock.calls.at(-1)?.[0]).toMatchObject({operation: "restyle", feedback: {text: "原始反馈"}});
+  requestDailyAI.mockClear();
   requestDailyAI.mockResolvedValue({ text: "润色后的反馈" });
   renderEditor("原始反馈");
   await act(async () => {
@@ -161,7 +164,7 @@ it("未手改文案时四个替换动作都不确认", async () => {
 });
 
 it("改一个字后，四个按钮都会确认，取消则不改文案也不请求", async () => {
-  for (const name of ["换个说法", "应用语气与篇幅", "AI 润色"] as const) {
+  for (const name of ["换个说法", "AI 应用语气与篇幅", "AI 润色"] as const) {
     requestDailyAI.mockClear();
     renderEditor("原始反馈");
     await act(async () => typeOne());
@@ -397,4 +400,12 @@ it("生成前先单独确认未保存积分，取消不会清掉选择", async (
   expect(
     Object.values(saved.scores || {})[0],
   ).toMatchObject({ homeworkScore: 4, focusScore: 3, reviewScore: 3 });
+});
+
+it("调整语气失败或降级时保留当前人工文案", async () => {
+  renderEditor("老师保留的具体原文");
+  requestDailyAI.mockResolvedValue({text: "替代模板", fallback: true});
+  await act(async () => { button("AI 应用语气与篇幅")!.click(); });
+  expect(area().value).toBe("老师保留的具体原文");
+  expect(requestDailyAI.mock.calls.at(-1)?.[0].operation).toBe("restyle");
 });
