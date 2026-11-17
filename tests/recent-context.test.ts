@@ -127,3 +127,8 @@ it("近期长记录有界且客户端不带内部字段", () => {
   );
   expect(JSON.stringify(sources)).not.toContain("score");
 });
+it('补回带句号的具体记录不产生双句号，提示模型直接保留事件原句并给具体建议',async()=>{
+ let request:any;vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{request=JSON.parse(init.body);return Response.json({choices:[{message:{content:'数学作业已完成。'}}]})}));
+ const result=await generateDaily({name:'虚拟学生',feedback:{studentId:'s',date:'2026-11-17',record:{subjectChecks:{math:{homeworkStatus:'已完成',learningNote:'最后一问漏写单位。'}}}},operation:'generate',style:'自然亲切',emoji:false},env);
+ expect(result.body.source).toBe('ai');expect(result.body.text).toContain('最后一问漏写单位。');expect(result.body.text).not.toContain('。。');expect(request.messages[0].content).toContain('直接保留learningNote中的事件原句');
+});

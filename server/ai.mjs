@@ -304,7 +304,7 @@ export async function generateDaily(input, env) {
           // Only restore known selected facts; never repair contradictory or invented claims.
           const factual = missingFacts.filter((item) => !context.record.improvements?.includes(item.label));
           const suggestions = missingFacts.filter((item) => context.record.improvements?.includes(item.label));
-          const repaired = [text.trim(), ...factual.map((item) => item.wording + "。"), suggestions.length ? "建议：" + suggestions.map((item) => suggestionPlan.find((plan) => plan.label === item.label)?.wording || item.wording).join("；") + "。" : ""].filter(Boolean).join("\n\n");
+          const repaired = [text.trim(), ...factual.map((item) => /[。！？]$/.test(item.wording.trim()) ? item.wording.trim() : item.wording.trim() + "。"), suggestions.length ? "建议：" + suggestions.map((item) => suggestionPlan.find((plan) => plan.label === item.label)?.wording || item.wording).join("；") + "。" : ""].filter(Boolean).join("\n\n");
           if (!dailyFeedbackIssue(repaired, context.name, context.record))
             return {status: 200, body: {text: repaired, model, source: "ai", factsRestored: true}};
         }
