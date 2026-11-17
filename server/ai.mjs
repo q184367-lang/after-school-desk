@@ -1,4 +1,4 @@
-import { DAILY_PROMPT, DAILY_TASKS, NATURAL_WRITING } from "./ai-prompt.mjs";
+import { DAILY_PROMPT, DAILY_TASKS, NATURAL_WRITING, WECHAT_PATTERNS } from "./ai-prompt.mjs";
 import {
   dailyFeedbackIssue,
   dailyWordingHints,
@@ -229,7 +229,7 @@ export async function generateDaily(input, env) {
   for (const model of attempts) {
     if (remaining() < 1500) break;
     const systemPrompt =
-      [DAILY_PROMPT, NATURAL_WRITING, DAILY_TASKS[context.operation], layout, issue && (context.operation === "generate" ? correctionPrompt : "上次改写未通过事实检查。仍以原draft为底稿，只修正未通过的部分，不用模板替换人工修改。"), retryGuidance[issue]]
+      [DAILY_PROMPT, NATURAL_WRITING, WECHAT_PATTERNS, DAILY_TASKS[context.operation], layout, issue && (context.operation === "generate" ? correctionPrompt : "上次改写未通过事实检查。仍以原draft为底稿，只修正未通过的部分，不用模板替换人工修改。"), retryGuidance[issue]]
         .filter(Boolean)
         .join("\n");
     const input = issue && context.operation === "generate"

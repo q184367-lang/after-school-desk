@@ -14,3 +14,8 @@ it('润色仍以当前文本为底稿，提示词含人工修改保护和少套�
  const result=await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成'},text:'今天作业都做完了。'},operation:'polish',style:'自然亲切',emoji:false},env);
  expect(result.body.source).toBe('ai');expect(sent.messages[0].content).toContain('人工修改');expect(sent.messages[0].content).toContain('整体表现良好');expect(JSON.parse(sent.messages[1].content).draft).toBe('今天作业都做完了。');
 });
+it('日常微信、简短清楚与事件优先规则会进入实际模型请求',async()=>{
+ let sent:any;vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{sent=JSON.parse(init.body);return Response.json({choices:[{message:{content:'今天作业全部完成。'}}]})}));
+ await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成'}},operation:'generate',style:'自然亲切',emoji:false},env);
+ const prompt=sent.messages[0].content;expect(prompt).toContain('日常微信型');expect(prompt).toContain('简短清楚型');expect(prompt).toContain('具体事情型');expect(prompt).toContain('不固定开头和结尾');
+});
