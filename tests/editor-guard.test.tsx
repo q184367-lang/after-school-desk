@@ -409,3 +409,13 @@ it("调整语气失败或降级时保留当前人工文案", async () => {
   expect(area().value).toBe("老师保留的具体原文");
   expect(requestDailyAI.mock.calls.at(-1)?.[0].operation).toBe("restyle");
 });
+it('语气、篇幅、应用和润色在同一操作区，历史原文不被排版自动改写',()=>{
+ renderEditor('原文📖 保留人工格式');
+ const controls=document.querySelector('.feedback-controls')!;
+ expect(controls.querySelector('[aria-label="语气"]')).not.toBeNull();
+ expect(controls.querySelector('[aria-label="篇幅"]')).not.toBeNull();
+ expect(controls.textContent).toContain('AI 应用语气与篇幅');
+ expect(controls.textContent).toContain('AI 润色');
+ expect(controls.textContent).toContain('表情已关闭');
+ expect(area().value).toBe('原文📖 保留人工格式');
+});

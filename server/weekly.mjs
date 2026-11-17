@@ -1,3 +1,4 @@
+import { formatParentText } from "../src/text-format.ts";
 import { teacherAuth } from "./internal.mjs";
 import {
   weekRange,
@@ -84,7 +85,8 @@ export function installWeekly(app) {
       );
       if (!upstream.ok) throw Error("upstream");
       const data = await upstream.json(),
-        text = data?.choices?.[0]?.message?.content;
+        raw = data?.choices?.[0]?.message?.content,
+        text = typeof raw === "string" ? formatParentText(raw, emoji) : raw;
       if (
         typeof text !== "string" ||
         !text.trim() ||

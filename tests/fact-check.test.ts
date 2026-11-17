@@ -139,7 +139,7 @@ it("偶尔分心和偶尔交谈可以同时写到基准表现，模板句和未�
 
 it("装饰表情会连同肤色和按键序列一起去掉", () => {
   const stripped = stripDecorativeEmoji("好👍\u{1F3FB} 1\uFE0F\u20E3 📖");
-  expect(stripped).toContain("📖");
+  expect(stripped).not.toContain("📖");
   expect(stripped).not.toMatch(/\p{Emoji_Modifier}/u);
   expect(stripped).not.toContain("\u20E3");
   expect(stripped).not.toMatch(/1/);

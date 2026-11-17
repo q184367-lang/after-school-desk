@@ -2216,3 +2216,20 @@ main {
     flex-direction: row-reverse;
   }
 }
+
+/* Draft controls stay together above the editable parent message. */
+.feedback-controls { background: #f7f8fa; border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 16px 0; }
+.controls-caption { font-size: 13px; font-weight: 600; color: var(--secondary); margin-bottom: 12px; }
+.feedback-controls .draft-options { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 0 0 12px; }
+.feedback-controls .draft-options label { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.feedback-controls .draft-options select { max-width: 100%; min-height: 44px; }
+.feedback-controls .primary-tools { margin-top: 12px; align-items: center; justify-content: space-between; }
+.feedback-controls .primary-tools button { min-height: 44px; }
+.review-panel .feedback-text { line-height: 1.9; padding: 16px; }
+.review-panel .section-heading h2 { font-size: 18px; }
+@media(max-width: 600px) {
+  .feedback-controls { padding: 12px; }
+  .feedback-controls .draft-options { gap: 8px; }
+  .feedback-controls .draft-options label { font-size: 13px; }
+  .editor-identity h1 { font-size: 25px; }
+}

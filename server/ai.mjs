@@ -1,3 +1,4 @@
+import { formatParentText } from "../src/text-format.ts";
 import { chooseAdvice } from "../src/advice-variants.ts";
 import { DAILY_PROMPT, DAILY_TASKS, NATURAL_WRITING, WECHAT_PATTERNS, ADVICE_WRITING } from "./ai-prompt.mjs";
 import {
@@ -140,7 +141,7 @@ function renderReference(context) {
   } catch {
     /* A greeting is still safer than an upstream error. */
   }
-  return context.emoji ? text : stripDecorativeEmoji(text);
+  return formatParentText(text, context.emoji);
 }
 
 function templateFallback(context, reason) {
@@ -212,7 +213,7 @@ export async function generateDaily(input, env) {
         context.record.event?.includes(s.name),
     )
     .map((s) => s.name);
-  const layout = `本次允许输出的科目行仅有：${allowedSubjects.join("、") || "无（不输出任何科目行）"}。其他科目整行省略。只输出有事实的正文和可选的一句建议，问候可省略。`;
+  const layout = `本次允许谈及的科目仅有：${allowedSubjects.join("、") || "无（不输出任何科目）"}。其他科目省略；少量事实可自然成段，多科内容较多再分行。只输出有事实的正文和可选的一句建议，问候可省略。`;
   const config = aiConfiguration(env);
   if (!config)
     return failure(503, "AI_NOT_CONFIGURED", "AI 未配置，请使用基础模板");
@@ -277,8 +278,7 @@ export async function generateDaily(input, env) {
       let text = result?.choices?.[0]?.message?.content;
       if (typeof text !== "string" || !text.trim() || text.length > 5000)
         continue;
-      if (!context.emoji) text = stripDecorativeEmoji(text);
-      text = normalizeSubjectHeadings(text);
+      text = formatParentText(normalizeSubjectHeadings(text), context.emoji);
       issue = dailyFeedbackIssue(text, context.name, context.record);
       if (issue) {
         missingFacts = missingDailyFacts(text, context.record);

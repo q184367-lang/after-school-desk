@@ -166,7 +166,7 @@ it("每日接口接受真实同义改写，自动补齐已记录科目的行首�
   expect(result.body).toMatchObject({
     source: "ai",
     model: "primary-model",
-    text: "虚拟同学家长您好！今天的作业都做完了。\n🔢 数学：检查没有发现错题，不用订正。",
+    text: "虚拟同学家长您好！今天的作业都做完了。\n数学：检查没有发现错题，不用订正。",
   });
 });
 
@@ -187,7 +187,7 @@ it("生成请求提供已选事实的措辞参考，让模型保留难以改写�
     return reply(wordingHints?.includes("多次提醒") ? expected : "虚拟同学家长您好！今天作业基本完成。");
   });
   const result = await generateDaily(inputOf({ name: "虚拟同学", record }), env);
-  expect(result.body).toMatchObject({ source: "ai", text: expected });
+  expect(result.body).toMatchObject({ source: "ai", text: stripDecorativeEmoji(expected) });
 });
 
 it("模型漏写或添加事实后，备用模型以记录生成的安全草稿为参考修正", async () => {
@@ -218,7 +218,7 @@ it("模型漏写或添加事实后，备用模型以记录生成的安全草稿�
   expect(result.body).toMatchObject({
     source: "ai",
     model: "backup-model",
-    text: corrected,
+    text: stripDecorativeEmoji(corrected),
   });
 });
 
@@ -230,24 +230,10 @@ it("提示词只允许复述已有事实，服务端时限短于页面超时", (
   expect(SERVER_AI_BUDGET_MS).toBeLessThan(CLIENT_AI_TIMEOUT_MS);
 });
 
-it("关闭表情时去掉装饰符号和 ZWJ，并保留三个科目图标", () => {
-  expect("📖🔢🔤".match(/\p{Extended_Pictographic}/gu)).toEqual([
-    "📖",
-    "🔢",
-    "🔤",
-  ]);
+it("关闭表情时连科目图标也全部移除", () => {
   const stripped = stripDecorativeEmoji("📖 语文 🌱👨‍👩‍👧 🔢 ❤\uFE0F 🔤");
-  expect(stripped).toContain("📖");
-  expect(stripped).toContain("🔢");
-  expect(stripped).toContain("🔤");
-  expect(stripped).not.toContain("🌱");
-  expect(stripped).not.toContain("\u200D");
-  expect(stripped).not.toContain("\uFE0F");
-  expect(stripped.match(/\p{Extended_Pictographic}/gu)).toEqual([
-    "📖",
-    "🔢",
-    "🔤",
-  ]);
+  expect(stripped).toBe("语文");
+  expect(stripped).not.toMatch(/\p{Extended_Pictographic}|\u200D|\uFE0F/gu);
 });
 
 it("漏写、编造和装饰表情不会原样返回，超时和校验失败改为模板", async () => {
@@ -257,7 +243,7 @@ it("漏写、编造和装饰表情不会原样返回，超时和校验失败改�
     const accepted = await generateDaily(inputOf(item), env);
     expect(accepted.status, item.name).toBe(200);
     expect(accepted.body.source, item.name).toBe("ai");
-    expect(accepted.body.text, item.name).toBe(item.good);
+    expect(accepted.body.text, item.name).toBe(stripDecorativeEmoji(item.good));
     expect(fetchMock, item.name).toHaveBeenCalledTimes(1);
 
     fetchMock.mockReset();
@@ -293,7 +279,7 @@ it("漏写、编造和装饰表情不会原样返回，超时和校验失败改�
     );
     for (const icon of ["📖", "🔢", "🔤"]) {
       if (item.good.includes(icon))
-        expect(decorated.body.text, item.name).toContain(icon);
+        expect(decorated.body.text, item.name).not.toContain(icon);
     }
 
     fetchMock.mockReset();

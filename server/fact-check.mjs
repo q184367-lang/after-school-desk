@@ -1,3 +1,4 @@
+import { formatParentText } from "../src/text-format.ts";
 import { adviceVariants } from "../src/advice-variants.ts";
 import { validParentFeedback } from "./feedback-validation.mjs";
 import {
@@ -9,23 +10,9 @@ import {
 
 const SUBJECT_ICONS = ["📖", "🔢", "🔤"];
 
-/** Drop decorative emoji while keeping the three subject-line icons. */
+/** Remove every emoji, including subject icons and combined sequences. */
 export function stripDecorativeEmoji(text) {
-  const marks = SUBJECT_ICONS.map((_, index) => `\u0000${index}\u0000`);
-  let output = String(text);
-  SUBJECT_ICONS.forEach((icon, index) => {
-    output = output.split(icon).join(marks[index]);
-  });
-  output = output.replace(/[0-9#*]\uFE0F?\u20E3/gu, "");
-  output = output.replace(
-    /\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F)*(?:\u200D\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F)*)*/gu,
-    "",
-  );
-  output = output.replace(/\p{Emoji_Modifier}|\uFE0F|\u20E3|\u200D/gu, "");
-  marks.forEach((mark, index) => {
-    output = output.split(mark).join(SUBJECT_ICONS[index]);
-  });
-  return output.replace(/[ \t]{2,}/g, " ").replace(/[ \t]+\n/g, "\n").trim();
+  return formatParentText(String(text), false);
 }
 
 const SYNONYMS = {

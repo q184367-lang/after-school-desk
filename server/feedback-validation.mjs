@@ -20,7 +20,7 @@ export function validParentFeedback(text, name, record) {
     const detail = record.details?.[subject.id];
     const structured = Boolean(check?.inspection || check?.correction || typeof rate === "number" || (Array.isArray(detail) && detail.length));
     const mentioned = typeof record.event === "string" && record.event.includes(subject.name);
-    const line = text.split("\n").some((part) => part.trimStart().startsWith(`${subject.icon} ${subject.name}`) || part.trimStart().startsWith(`${subject.icon}${subject.name}`));
+    const line = text.includes(subject.name);
     if (structured && !line) return false;
     if (line && !structured && !mentioned) return false;
   }

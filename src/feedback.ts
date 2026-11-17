@@ -1,3 +1,4 @@
+import { formatParentText } from "./text-format.ts";
 import { chooseAdvice } from "./advice-variants.ts";
 import type { Feedback, Style } from "./domain";
 import { subjects } from "./feedback-options.ts";
@@ -271,19 +272,19 @@ export function createFeedback(
   const event = parentNote(r.event);
   if (length === "简短") {
     // 保留全部已记录事实和待办，通过去掉套话、压缩结构缩短，不截断事实。
-    return (
+    return formatParentText(
       [
-        `${name}家长您好！`,
         ...new Set(
           [event, ...core, ...observed].filter(Boolean),
         ),
+        !event && !core.some(Boolean) && !observed.length && !subjectLines.length && !recommendations.length && !family.length ? `${name}家长您好！` : "",
         subjectLines.join("\n"),
         recommendations.length ? `建议：${recommendations.join("；")}` : "",
         family.length ? `家校建议：${family.join("；")}` : "",
       ]
         .filter(Boolean)
         .map(punctuate)
-        .join("\n\n") + (emoji ? " 🌱" : "")
+        .join(subjectLines.length > 1 ? "\n\n" : " ") + (emoji ? " 📝" : ""), emoji
     );
   }
   const paragraphs = professional
@@ -318,7 +319,7 @@ export function createFeedback(
           : "",
         `反馈日期：${f.date}`,
       ];
-  return paragraphs.filter(Boolean).join("\n\n") + (emoji ? " 🌱" : "");
+  return formatParentText(paragraphs.filter(Boolean).join("\n\n") + (emoji ? " 📝" : ""), emoji);
 }
 export function compactFeedback(text: string) {
   return text

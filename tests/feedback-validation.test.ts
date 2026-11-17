@@ -1,3 +1,5 @@
+// @ts-expect-error JavaScript service boundary
+import { acceptDailyFeedback } from "../server/fact-check.mjs";
 import { expect, it } from "vitest";
 // @ts-expect-error JavaScript service boundary
 import { validParentFeedback } from "../server/feedback-validation.mjs";
@@ -7,7 +9,7 @@ it("拒绝把反馈写给学生、编造未记录的表现或漏掉已记录科�
   expect(validParentFeedback("小明，今天你完成了作业。", "小明", record)).toBe(false);
   expect(validParentFeedback("小明家长您好！\n\n📖 语文作业全部正确。\n🔢 数学作业有少量错题，已订正。\n\n孩子书写工整，课堂专注。", "小明", record)).toBe(false);
   expect(validParentFeedback("小明家长您好！\n\n📖 语文作业全部正确。\n🔢 数学作业有少量错题，已订正。\n\n孩子整体作业完成积极。", "小明", record)).toBe(false);
-  expect(validParentFeedback("小明家长您好！\n\n📖 语文和数学都做了。", "小明", record)).toBe(false);
+  expect(acceptDailyFeedback("小明家长您好！\n\n📖 语文和数学都做了。", "小明", record)).toBe(false);
   expect(validParentFeedback("小明家长您好！\n\n今天作业已全部完成。\n\n📖 语文作业全部正确。\n🔢 数学作业有少量错题，已订正。", "小明", record)).toBe(true);
 });
 it("允许实际记录的表现和无科目情况，不推断未记录科目", () => {

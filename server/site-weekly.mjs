@@ -1,3 +1,4 @@
+import { formatParentText } from "../src/text-format.ts";
 import { aiConfiguration } from './ai.mjs';
 import { weekRange, weeklyContext, hasWeeklyFacts, parentSafe } from '../src/weekly.ts';
 
@@ -18,7 +19,7 @@ export async function generateSiteWeekly(input, env) {
     try {
       const upstream = await fetch(config.endpoint,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{Authorization:`Bearer ${config.apiKey}`,'Content-Type':'application/json'},body:JSON.stringify({model,...(model.startsWith('qwen-')?{enable_thinking:false}:{}),temperature:0.3,max_tokens:900,messages:[{role:'system',content:prompt},{role:'user',content:JSON.stringify(context)}]})});
       if (!upstream.ok) { await upstream.body?.cancel().catch(()=>{}); if ([401,403].includes(upstream.status)) break; continue; }
-      const data=await upstream.json(); const text=data?.choices?.[0]?.message?.content;
+      const data=await upstream.json(); const raw=data?.choices?.[0]?.message?.content; const text=typeof raw === "string" ? formatParentText(raw, context.emoji) : raw;
       if (typeof text !== 'string' || !text.trim() || text.length > 3000 || !parentSafe(text) || [...text.matchAll(/\p{Extended_Pictographic}/gu)].length > (context.emoji ? 1 : 0)) continue;
       return {status:200,body:{text:text.trim(),method:'ai',model}};
     } catch { /* Try backup model. */ }

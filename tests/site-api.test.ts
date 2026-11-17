@@ -83,7 +83,7 @@ it("主模型限流后使用备用一次，认证失败不再调用", async () =
   const fallback = await failed.json();
   expect(fallback.source).toBe("template");
   expect(fallback.reason).toBe("MODEL_AUTH_ERROR");
-  expect(fallback.text).toContain("家长您好");
+  expect(fallback.text).toContain("订正");
   expect(JSON.stringify(fallback)).not.toContain("test-secret");
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });

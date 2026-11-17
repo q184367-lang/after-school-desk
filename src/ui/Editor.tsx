@@ -1,3 +1,4 @@
+import { formatParentText } from "../text-format";
 import { AI_CONFIG_PROBLEM, CLIENT_AI_TIMEOUT_MS, requestDailyAI } from "../ai-client";
 import { askConfirm } from "../confirm";
 import { getScoreSession } from "../score-session";
@@ -701,7 +702,7 @@ export function Editor({
               <p className="muted">{templateNotice}</p>
             )}
             <fieldset disabled={locked || busy || readOnly}>
-              <div className="draft-options">
+              <div className="feedback-controls"><p className="controls-caption">调整文案</p><div className="draft-options">
                 <label>
                   篇幅
                   <select
@@ -743,6 +744,10 @@ export function Editor({
               <p className="muted">
                 选择后点击应用，会更新草稿；改过的文字可以恢复。
               </p>
+              <div className="draft-actions primary-tools">
+                <button className="ai-polish-action" onClick={() => void polish()} disabled={busy || !f.text.trim()}><Sparkles size={15} />{busy ? "处理中…" : "AI 润色"}</button>
+                <span className="muted">{data.settings.emoji ? "表情最多2个" : "表情已关闭"}</span>
+              </div></div>
               <textarea
                 className="feedback-text"
                 aria-label="反馈文案"
@@ -751,10 +756,7 @@ export function Editor({
                 onChange={(e) => editText(e.target.value)}
               />
               <div className="draft-actions">
-                <button className="ai-polish-action" onClick={() => void polish()} disabled={busy || !f.text.trim()}>
-                  <Sparkles size={15} />
-                  {busy ? "润色中…" : "AI 润色"}
-                </button>
+
                 <button onClick={generateTemplate}>
                   <RotateCcw size={16} />
                   {stale ? "更新草稿" : "换个说法"}
@@ -830,9 +832,7 @@ export function Editor({
                     disabled={stale || !f.text}
                     onClick={() =>
                       editText(
-                        f.text
-                          .replace(/；/g, "；\n")
-                          .replace(/\n{3,}/g, "\n\n"),
+                        formatParentText(f.text, data.settings.emoji),
                         false,
                       )
                     }
