@@ -10,3 +10,14 @@ Task 1: complete — three new domain tests RED→GREEN; full suite 123/123 and 
 Task 2: complete — two new UI tests RED→GREEN, full suite 125/125. Build initially caught a union-array includes type error; fixed readonly string[] annotation. Final build rerun required before commit. Subject jump navigation and desktop preview introduced; layout styles follow Task 4.
 Task 3: complete — full suite 128/128, build passed. Added recent source filtering and strict server validation, source disclosure, new subject AI fields, canonical fact coverage. Existing test confirmed mode/student/date isolation. Extra tests now cover basic-completion contradiction and theme validation.
 Ruling: bound daily JSON payload increased from 24KiB to 64KiB because three 1000-char Chinese notes plus current text/recent context exceed 24KiB; client strips duplicate draft metadata. No unbounded requests.
+Task 4: complete — theme settings validation RED→GREEN; system/media/explicit theme DOM test passed, full subject controls, dark surface tokens, first-paint script. Tests caught duplicate export during integration; corrected before the final suite. Final build passed.
+Task 5: final suite 138/138 and Worker build passed. Five-student real-App DOM acceptance checks selection→generation→copy(no send)→manual send→next→home. Existing Playwright selectors updated for new UI; not executed (managed browser unavailable), so mobile widths/keyboard/screenshots remain unverified.
+Final review: self-review per local AGENTS delegation constraint. Checked diff across data/API/UI/theme/source isolation; no Critical issues remaining after fixes.
+Final: fixed legacy checks resurfacing after selecting subject tags — new marker + regression RED→GREEN.
+Final: fixed raw-record preview omitting new subject notes — DOM regression RED→GREEN.
+Final: fixed generic all-homework-completed claim alongside school/unknown statuses — fact regression RED→GREEN.
+Final: fixed unbounded recent record summaries — size/privacy regression RED→GREEN; bounded excerpts preserve a link to full source.
+Final: fixed contradictory explicit status/note without teacher hint — warning regression RED→GREEN; never silently erase inputs.
+Ruling: recent source excerpts are capped (300-char text, 200-char general event, 120-char per-subject note, bounded tags) to remain within 64KiB — full source accessible by date; excerpt may omit secondary detail, so history only reduces repetition and never supplies today's facts.
+Ruling: keep existing local-storage model and owner-private Sites audience; no cloud synchronization or new environment variables. Broader multi-institution permissions remain outside this incremental update.
+Final: minor (deferred): browser-based contrast, soft keyboard and 360/390/430 visual checks cannot be performed in current managed environment; actual mobile visual acceptance remains open.

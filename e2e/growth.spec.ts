@@ -87,6 +87,7 @@ test("积分保存8/10、NA分母、刷新修改无重复且不带入每日文�
   await page
     .getByRole("button", { name: "AI 生成反馈", exact: true })
     .click();
+  if ((page.viewportSize()?.width || 0) >= 1100) await page.getByRole("button", {name:"编辑与复制反馈", exact:true}).click();
   expect(await page.getByLabel("反馈文案").inputValue()).not.toMatch(
     /内部|积分|得分率|4\/6/,
   );

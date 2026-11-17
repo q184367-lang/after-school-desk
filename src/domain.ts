@@ -63,7 +63,7 @@ export interface Data {
   localTeacherId?: string;
   students: Student[];
   feedbacks: Record<string, Feedback>;
-  settings: { style: Style; emoji: boolean; length?: "简短" | "详细" };
+  settings: { style: Style; emoji: boolean; length?: "简短" | "详细"; theme?: "system" | "light" | "dark" };
 }
 export const today = () => {
   const d = new Date();
@@ -163,6 +163,7 @@ export function validData(d: unknown): d is Data {
   )
     return false;
   if (
+    (v.settings.theme !== undefined && !["system","light","dark"].includes(v.settings.theme)) ||
     v.settings.length !== undefined &&
     !["简短", "详细"].includes(v.settings.length)
   )

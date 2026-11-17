@@ -327,11 +327,13 @@ export function coversCheckedOptions(text, record) {
 
 export function dailyFeedbackIssue(text, name, record) {
   record = effectiveObservation(record);
+  const statuses = Object.values(record.subjectChecks||{}).map(c=>c.homeworkStatus).filter(Boolean);
+  if(statuses.some(status=>status!=="已完成") && /(?:所有|全部|各科)(?:的)?作业(?:已经|已|都|全部|均)*完成|作业(?:都已|都|全部|均已|均)完成/.test(text)) return "contradicted_fact";
   for (const [subject, id] of SUBJECTS) {
     const status = record.subjectChecks?.[id]?.homeworkStatus;
     if (!status) continue;
     const parts = text.split(/[。！？\n；]/).filter(part=>part.includes(subject));
-    if (["作业留在学校","作业在学校已上交","没有布置该学科作业","未核实","未完成","基本完成"].includes(status) && parts.some(part=>new RegExp(subject+"(?:的)?作业(?:已经|已|都|全部|均|基本){0,3}完成").test(part))) return "contradicted_fact";
+    if (["作业留在学校","作业在学校已上交","没有布置该学科作业","未核实","未完成","基本完成"].includes(status) && parts.some(part=>new RegExp(subject+"(?:的)?作业(?:已经|已|都|全部|均){0,3}完成").test(part))) return "contradicted_fact";
   }
   if (!validParentFeedback(text, name, record)) return "fact_or_layout";
   if (inventedFact(text, record)) return "contradicted_fact";

@@ -1,3 +1,4 @@
+import { ThemeControl, useTheme } from "./ui/ThemeControl";
 import { confirmLeave } from "./leave-guard";
 import { GrowthProvider } from "./ui/GrowthContext";
 import { GrowthPage, WeeklyPage } from "./ui/GrowthPages";
@@ -77,6 +78,7 @@ export default function App() {
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     snapshot = useRef(startup.raw),
     blocked = useRef(!!startup.error);
+  useTheme(data.settings.theme);
   latest.current = data;
   const notify = (message: string) => {
     setToast(message);
@@ -293,7 +295,7 @@ export default function App() {
               ) : (
                 <span className="top-title">晚托工作台</span>
               )}
-              <DatePicker />
+              <div className="header-tools"><ThemeControl compact /><DatePicker /></div>
             </header>
             {error && (
               <div className="save-error" role="alert">

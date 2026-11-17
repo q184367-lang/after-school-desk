@@ -1,3 +1,4 @@
+import { parentText } from "../src/weekly.ts";
 import { effectiveObservation, homeworkStatuses } from "../src/subject-record.ts";
 import { formatParentText } from "../src/text-format.ts";
 import { chooseAdvice } from "../src/advice-variants.ts";
@@ -198,7 +199,7 @@ export async function generateDaily(input, env) {
       const age = (Date.parse(feedback.date + "T00:00:00Z") - Date.parse(row.date + "T00:00:00Z")) / 86400000;
       if (!row || typeof feedback.studentId !== "string" || row.studentId !== feedback.studentId || typeof row.id !== "string" || row.id.length>150 || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !(age>0&&age<=30) || seenDates.has(row.date) || typeof row.content !== "string" || row.content.length>600 || (row.mode && row.mode !== "after-school")) throw Error("recent");
       seenDates.add(row.date);
-      return {id:row.id,date:row.date,content:row.content,record:row.record ? effectiveObservation(parentRecord(row.record)) : {}};
+      return {id:row.id,date:row.date,content:parentText(row.content),record:row.record ? effectiveObservation(parentRecord(row.record)) : {}};
     });
     context = {
       name,

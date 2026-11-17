@@ -1,4 +1,4 @@
-import { effectiveObservation, homeworkStatuses } from "./subject-record";
+import { effectiveObservation, homeworkStatuses, subjectStatusText } from "./subject-record";
 import type { Data, Feedback, Observation, Style } from "./domain.ts";
 import { validDate } from "./growth.ts";
 export interface WeeklySource {
@@ -257,7 +257,7 @@ export function ruleWeekly(
   const event = sources
     .map(
       (s) =>
-        s.record.event && `${s.date.slice(5)}：${parentText(s.record.event)}`,
+        [s.record.event, ...Object.entries(s.record.subjectChecks||{}).map(([id,c])=>[subjectStatusText(({chinese:"语文",math:"数学",english:"英语"} as Record<string,string>)[id],c.homeworkStatus),c.learningNote].filter(Boolean).join("，"))].filter(Boolean).map(value=>`${s.date.slice(5)}：${parentText(value)}`).join("；"),
     )
     .filter(Boolean)
     .slice(-2)

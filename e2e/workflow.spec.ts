@@ -25,6 +25,7 @@ async function first(page: Page) {
 }
 async function generate(page: Page) {
   await page.getByRole("button", { name: "AI 生成反馈", exact: true }).click();
+  if ((page.viewportSize()?.width || 0) >= 1100) await page.getByRole("button", {name:"编辑与复制反馈", exact:true}).click();
   await expect(page.getByRole("textbox", { name: "反馈文案" })).toBeVisible();
 }
 async function review(page: Page) {
@@ -101,8 +102,8 @@ test("填写后直接复制、标记并下一位，无独立审核和勾选", as
   await page
     .getByLabel("具体事件")
     .fill("数学第3题漏看条件，提醒后读题并订正。");
-  await page.getByLabel("数学检查情况").selectOption("少量错题");
-  await page.getByLabel("数学订正情况").selectOption("已订正");
+  await page.getByLabel("数学作业情况").selectOption("已完成");
+  await page.getByLabel("数学具体学习情况").fill("有少量错题，提醒后已订正。");
   await generate(page);
   await expect(page.getByLabel("我已核对事实与待完成事项")).toHaveCount(0);
   await expect(

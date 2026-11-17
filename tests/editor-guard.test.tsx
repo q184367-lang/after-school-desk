@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { blank, initial, key, type Data, type Feedback } from "../src/domain";
+import { blank, initial, key, type Data, type Feedback, type Observation } from "../src/domain";
 import { WorkbenchContext, type Stage } from "../src/store";
 import { Editor } from "../src/ui/Editor";
 import { ConfirmHost } from "../src/ui/ConfirmDialog";
@@ -30,9 +30,10 @@ function feedback(text: string): Feedback {
   return f;
 }
 
-function renderEditor(text: string, stage: "record" | "review" = "review") {
+function renderEditor(text: string, stage: "record" | "review" = "review", overrides: Partial<Observation> = {}) {
   const student = initial().students[0];
   const f = feedback(text);
+  f.record = {...f.record,...overrides};
   let data = initial();
   data = {
     ...data,
@@ -427,9 +428,10 @@ it('三科学科录入独立保存状态与具体情况，不再出现检查订�
  await act(async()=>{select.value='没有布置该学科作业';select.dispatchEvent(new Event('change',{bubbles:true}));});
  const note=document.querySelector('[aria-label="语文具体学习情况"]') as HTMLTextAreaElement;
  await act(async()=>{const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!;setter.call(note,'阅读时能找到依据');note.dispatchEvent(new Event('input',{bubbles:true}));note.dispatchEvent(new Event('change',{bubbles:true}));});
- const f=Object.values(saved.feedbacks)[0];expect(f.record.subjectChecks?.chinese?.homeworkStatus).toBe('没有布置该学科作业');expect(f.record.subjectChecks?.math?.homeworkStatus).toBeUndefined();
+ const f=Object.values(saved.feedbacks)[0];expect(f.record.subjectChecks?.chinese?.homeworkStatus).toBe('没有布置该学科作业');expect(f.record.subjectChecks?.chinese?.learningNote).toBe('阅读时能找到依据');expect(f.record.subjectChecks?.math?.homeworkStatus).toBeUndefined();
  expect(document.querySelector('[aria-label="语文订正情况"]')).toBeNull();
  expect(document.querySelector('.desktop-draft-preview')).not.toBeNull();
+ await act(async()=>button('复制与发送')!.click());expect(document.querySelector('.original-record')?.textContent).toContain('阅读时能找到依据');
 });
 it('篇幅语气显示完整名称，各科学科相反标签不同时保留',async()=>{
  renderEditor('', 'record');
@@ -442,4 +444,24 @@ it('篇幅语气显示完整名称，各科学科相反标签不同时保留',as
  renderEditor('测试文案');
  expect(document.querySelector('[aria-label="篇幅"]')?.textContent).toContain('简短反馈');
  expect(document.querySelector('[aria-label="语气"]')?.textContent).toContain('自然亲切');
+});
+it('桌面生成后留在同页预览，手机保持两步流程',async()=>{
+ const before=window.innerWidth;Object.defineProperty(window,'innerWidth',{value:1280,configurable:true});
+ requestDailyAI.mockResolvedValue({text:'桌面文案'});renderEditor('', 'record');
+ await act(async()=>button('AI 生成反馈')!.click());
+ expect(document.querySelector('.desktop-preview-text')?.textContent).toBe('桌面文案');
+ expect(document.querySelector('[aria-label="反馈文案"]')).toBeNull();
+ Object.defineProperty(window,'innerWidth',{value:before,configurable:true});
+});
+
+it('在旧记录里选择学科标签后，不重新使用旧检查结论',async()=>{
+ renderEditor('', 'record', {subjectChecks:{chinese:{inspection:'全部正确'}}});
+ await act(async()=>button('朗读较流利')!.click());
+ const f=Object.values(saved.feedbacks)[0];expect(f.record.subjectChecks?.chinese?.inspection).toBe('全部正确');expect(f.record.subjectChecks?.chinese?.learningNote).toBe('');
+ const {template}=await import('../src/domain');expect(template('虚拟学生',f,'自然亲切',false)).not.toContain('全部正确');
+});
+it('作业状态与明确补充文字冲突时提示核对，不自动清除原始记录',async()=>{
+ renderEditor('', 'record', {subjectChecks:{chinese:{homeworkStatus:'已完成',learningNote:'语文作业未完成'}}});
+ expect(document.querySelector('.subject-conflict')?.textContent).toContain('核对');
+ expect((document.querySelector('[aria-label="语文具体学习情况"]') as HTMLTextAreaElement).value).toBe('语文作业未完成');
 });

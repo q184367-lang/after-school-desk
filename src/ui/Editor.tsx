@@ -177,7 +177,7 @@ export function Editor({
           generationCount: (current.generationCount || 0) + 1,
         })
       ) {
-        setStage("review");
+        if (window.innerWidth < 1100) setStage("review");
         window.scrollTo(0, 0);
       }
     } catch (e) {
@@ -264,7 +264,7 @@ export function Editor({
           generationCount: (current.generationCount || 0) + 1,
         })
       ) {
-        setStage("review");
+        if (window.innerWidth < 1100) setStage("review");
         window.scrollTo(0, 0);
         if (authProblem) setBanner(AI_CONFIG_PROBLEM);
         notify(
@@ -497,8 +497,9 @@ export function Editor({
             className="record-fieldset"
           >
             <section className="surface record-form">
+              <SubjectCards record={f.record} onChange={updateRecord} />
               <div className="observation-input">
-                <label htmlFor="event">今日观察</label>
+                <label htmlFor="event">综合观察</label>
                 <textarea
                   id="event"
                   aria-label="具体事件"
@@ -509,7 +510,6 @@ export function Editor({
                   }
                 />
               </div>
-              <SubjectCards record={f.record} onChange={updateRecord} />
               <section className="daily-behaviour">
                 <h2>今日表现</h2>
                 <label className="value-row">
@@ -717,10 +717,9 @@ export function Editor({
                 <p>{f.record.event || "未补充具体事件"}</p>
                 {subjects.map((s) => (
                   <p key={s.id}>
-                    {s.name}：
-                    {f.record.subjectChecks?.[s.id]?.inspection || "未选择"}
-                    ；订正：
-                    {f.record.subjectChecks?.[s.id]?.correction || "未选择"}
+                    {s.name}：{f.record.subjectChecks?.[s.id]?.homeworkStatus || "未选择作业状态"}
+                    {f.record.subjectChecks?.[s.id]?.learningNote && `；${f.record.subjectChecks[s.id]!.learningNote}`}
+                    {f.record.details?.[s.id]?.length ? `；${f.record.details[s.id].join("、")}` : ""}
                   </p>
                 ))}
                 <p>

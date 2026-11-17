@@ -1,3 +1,4 @@
+import { ThemeControl } from "./ThemeControl";
 import { ImportData } from "./ImportData";
 import { confirmFeedbackSent, draftIsStale } from "../workflow";
 import { useEffect, useRef, useState } from "react";
@@ -660,6 +661,7 @@ export function SettingsPage() {
       <div className="page-title">
         <h1>设置</h1>
       </div>
+      <h2 className="section-label">外观</h2><section className="surface settings-list"><ThemeControl /></section>
       <h2 className="section-label">反馈偏好</h2>
       <section className="surface settings-list">
         <label>
