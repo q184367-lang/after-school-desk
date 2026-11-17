@@ -1,3 +1,4 @@
+import { recentFeedbackSources } from "../recent-context";
 import { SubjectCards } from "./SubjectCards";
 import { formatParentText } from "../text-format";
 import { AI_CONFIG_PROBLEM, CLIENT_AI_TIMEOUT_MS, requestDailyAI } from "../ai-client";
@@ -106,6 +107,7 @@ export function Editor({
     stale = draftIsStale(f),
     roster = data.students.filter((s) => s.active || s.id === student.id),
     index = roster.findIndex((s) => s.id === student.id);
+  const recentSources = recentFeedbackSources(data, f.studentId, f.date);
   const move = (offset: number) => {
     const next = roster[index + offset];
     if (next) open(next.id, selection.date, "record");
@@ -210,6 +212,7 @@ export function Editor({
         {
           name: student.name,
           feedback: source,
+          recentFeedbacks: recentSources,
           style,
           emoji: data.settings.emoji,
           operation: "generate",
@@ -361,6 +364,7 @@ export function Editor({
         {
           name: student.name,
           feedback: source,
+          recentFeedbacks: recentSources,
           style,
           emoji: data.settings.emoji,
           operation,
@@ -448,6 +452,7 @@ export function Editor({
           </button>
         </div>
       </div>
+      <details className="recent-source-panel"><summary>本次参考记录 · 近期 {recentSources.length} 个教学日</summary><p className="muted">今日事实只用当天记录，历史用于减少重复建议。</p>{recentSources.map(row=><div key={row.id}><button type="button" className="text-button" onClick={()=>open(f.studentId,row.date,"record")}>{row.date} · 查看来源</button><p>{row.content || "文案已过期，仅参考有效观察"}</p></div>)}</details>
       <div className="workflow-bar">
         <div className="steps">
           {(

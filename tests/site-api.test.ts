@@ -97,7 +97,7 @@ it("缺少配置、错误输入、跨站与过大请求都不调用模型", asyn
       .status,
   ).toBe(403);
   expect(
-    (await handleSiteApi(req({ ...body(), padding: "x".repeat(25000) }), env))
+    (await handleSiteApi(req({ ...body(), padding: "x".repeat(70000) }), env))
       .status,
   ).toBe(413);
   expect(mock).not.toHaveBeenCalled();

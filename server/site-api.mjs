@@ -51,7 +51,7 @@ export async function handleSiteApi(request, env) {
           const { value, done } = await reader.read();
           if (done) break;
           size += value.byteLength;
-          if (size > 24 * 1024) {
+          if (size > 64 * 1024) {
             await reader.cancel();
             return json(
               { code: "REQUEST_TOO_LARGE", error: "记录过长，请精简后重试" },

@@ -22,7 +22,12 @@ export async function requestDailyAI(
         "Content-Type": "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify((() => {
+        const input = body as {feedback?: import("./domain").Feedback};
+        if (!input?.feedback) return body;
+        const f=input.feedback;
+        return {...input,feedback:{studentId:f.studentId,date:f.date,record:f.record,text:f.text,generationCount:f.generationCount}};
+      })()),
       signal,
     });
   } catch (error) {

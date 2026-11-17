@@ -18,7 +18,7 @@ export function validParentFeedback(text, name, record) {
     const check = record.subjectChecks?.[subject.id];
     const rate = record.accuracy?.[subject.id];
     const detail = record.details?.[subject.id];
-    const structured = Boolean(check?.inspection || check?.correction || typeof rate === "number" || (Array.isArray(detail) && detail.length));
+    const structured = Boolean(check?.homeworkStatus || check?.learningNote || check?.inspection || check?.correction || typeof rate === "number" || (Array.isArray(detail) && detail.length));
     const mentioned = typeof record.event === "string" && record.event.includes(subject.name);
     const line = text.includes(subject.name);
     if (structured && !line) return false;

@@ -1,3 +1,4 @@
+import { effectiveObservation, subjectStatusText } from "../src/subject-record.ts";
 import { formatParentText } from "../src/text-format.ts";
 import { adviceVariants } from "../src/advice-variants.ts";
 import { validParentFeedback } from "./feedback-validation.mjs";
@@ -159,7 +160,9 @@ function checkedOptions(record) {
     items.push(record.handwriting);
   if (record.discipline && record.discipline !== "未记录")
     items.push(record.discipline);
-  for (const check of Object.values(record.subjectChecks || {})) {
+  for (const [id, check] of Object.entries(record.subjectChecks || {})) {
+    if(check?.homeworkStatus) items.push(subjectStatusText({chinese:"语文",math:"数学",english:"英语"}[id],check.homeworkStatus));
+    if(check?.learningNote) items.push(check.learningNote);
     if (check?.inspection) items.push(check.inspection);
     if (check?.correction && check.correction !== "未核实")
       items.push(check.correction);
@@ -219,7 +222,7 @@ function optionBlob(record) {
 function subjectAllowed(record, id, name) {
   const check = record.subjectChecks?.[id];
   if (
-    check?.inspection ||
+    check?.homeworkStatus || check?.learningNote || check?.inspection ||
     check?.correction ||
     typeof record.accuracy?.[id] === "number" ||
     (Array.isArray(record.details?.[id]) && record.details[id].length) ||
@@ -309,7 +312,7 @@ export function inventedFact(text, record) {
     if (text.includes(name) && !subjectAllowed(record, id, name)) return name;
   }
   if (homeworkContradiction(text, record.homework)) return "作业完成情况";
-  if (/尚未核实/.test(text) && !correctionUnverified(record)) return "尚未核实";
+  if (/尚未核实/.test(text) && !correctionUnverified(record) && !Object.values(record.subjectChecks||{}).some(c=>c.homeworkStatus==="未核实")) return "尚未核实";
   return "";
 }
 
@@ -323,6 +326,13 @@ export function coversCheckedOptions(text, record) {
 }
 
 export function dailyFeedbackIssue(text, name, record) {
+  record = effectiveObservation(record);
+  for (const [subject, id] of SUBJECTS) {
+    const status = record.subjectChecks?.[id]?.homeworkStatus;
+    if (!status) continue;
+    const parts = text.split(/[。！？\n；]/).filter(part=>part.includes(subject));
+    if (["作业留在学校","作业在学校已上交","没有布置该学科作业","未核实","未完成","基本完成"].includes(status) && parts.some(part=>new RegExp(subject+"(?:的)?作业(?:已经|已|都|全部|均|基本){0,3}完成").test(part))) return "contradicted_fact";
+  }
   if (!validParentFeedback(text, name, record)) return "fact_or_layout";
   if (inventedFact(text, record)) return "contradicted_fact";
   if (!coversCheckedOptions(text, record)) return "missing_checked_fact";

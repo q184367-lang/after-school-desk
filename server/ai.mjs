@@ -1,6 +1,7 @@
+import { effectiveObservation, homeworkStatuses } from "../src/subject-record.ts";
 import { formatParentText } from "../src/text-format.ts";
 import { chooseAdvice } from "../src/advice-variants.ts";
-import { DAILY_PROMPT, DAILY_TASKS, NATURAL_WRITING, WECHAT_PATTERNS, ADVICE_WRITING } from "./ai-prompt.mjs";
+import { DAILY_PROMPT, DAILY_TASKS, NATURAL_WRITING, WECHAT_PATTERNS, ADVICE_WRITING, SUBJECT_CONTEXT_RULES } from "./ai-prompt.mjs";
 import {
   dailyFeedbackIssue,
   missingDailyFacts,
@@ -97,6 +98,11 @@ function parentRecord(input) {
         if (!value || typeof value !== "object" || Array.isArray(value))
           throw Error("checks");
         output[k][key] = {};
+        if (value.homeworkStatus !== undefined) {
+          if (!homeworkStatuses.includes(value.homeworkStatus)) throw Error("status");
+          output[k][key].homeworkStatus = value.homeworkStatus;
+        }
+        if (value.learningNote !== undefined) output[k][key].learningNote = string(value.learningNote, 1000);
         for (const field of ["inspection", "correction"])
           if (value[field] !== undefined)
             output[k][key][field] = string(value[field], 100);
@@ -185,11 +191,21 @@ export async function generateDaily(input, env) {
           feedback.text.length > 5000))
     )
       throw Error("input");
+    const recent = input.recentFeedbacks || [];
+    if (!Array.isArray(recent) || recent.length > 7) throw Error("recent");
+    const seenDates = new Set();
+    const recentFeedbacks = recent.map((row) => {
+      const age = (Date.parse(feedback.date + "T00:00:00Z") - Date.parse(row.date + "T00:00:00Z")) / 86400000;
+      if (!row || typeof feedback.studentId !== "string" || row.studentId !== feedback.studentId || typeof row.id !== "string" || row.id.length>150 || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !(age>0&&age<=30) || seenDates.has(row.date) || typeof row.content !== "string" || row.content.length>600 || (row.mode && row.mode !== "after-school")) throw Error("recent");
+      seenDates.add(row.date);
+      return {id:row.id,date:row.date,content:row.content,record:row.record ? effectiveObservation(parentRecord(row.record)) : {}};
+    });
     context = {
       name,
+      recentFeedbacks,
       operation: operation || "generate",
       date: feedback.date,
-      record: parentRecord(feedback.record),
+      record: effectiveObservation(parentRecord(feedback.record)),
       style,
       emoji: !!emoji,
       length: length || "简短",
@@ -221,7 +237,8 @@ export async function generateDaily(input, env) {
   const remaining = () => SERVER_AI_BUDGET_MS - (Date.now() - started);
   const rotation = [...context.name + context.date].reduce((sum, char) => sum + char.charCodeAt(0), 0)
     + (Number.isSafeInteger(input?.feedback?.generationCount) ? input.feedback.generationCount : 0);
-  const suggestionPlan = (context.record.improvements || []).map((label) => ({label, wording: chooseAdvice(label, rotation, context.draft || "")}));
+  const recentText = context.recentFeedbacks.map(row=>row.content).join("\n");
+  const suggestionPlan = (context.record.improvements || []).map((label) => ({label, wording: chooseAdvice(label, rotation, (context.draft || "") + "\n" + recentText)}));
   const modelInput = {
     ...context,
     wordingHints: dailyWordingHints(context.record),
@@ -237,7 +254,7 @@ export async function generateDaily(input, env) {
   for (const [attemptIndex, model] of attempts.entries()) {
     if (remaining() < 1500) break;
     const systemPrompt =
-      [DAILY_PROMPT, NATURAL_WRITING, WECHAT_PATTERNS, ADVICE_WRITING, DAILY_TASKS[context.operation], layout, issue && (context.operation === "generate" ? correctionPrompt : "上次改写未通过事实检查。仍以原draft为底稿，只修正未通过的部分，不用模板替换人工修改。"), retryGuidance[issue]]
+      [DAILY_PROMPT, NATURAL_WRITING, WECHAT_PATTERNS, ADVICE_WRITING, SUBJECT_CONTEXT_RULES, DAILY_TASKS[context.operation], layout, issue && (context.operation === "generate" ? correctionPrompt : "上次改写未通过事实检查。仍以原draft为底稿，只修正未通过的部分，不用模板替换人工修改。"), retryGuidance[issue]]
         .filter(Boolean)
         .join("\n");
     const input = {

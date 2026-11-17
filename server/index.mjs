@@ -34,7 +34,7 @@ function localSessionAuthorized(req, token) {
 export function createApp(options = {}) {
   const app = express();
   app.disable("x-powered-by");
-  app.use(express.json({ limit: "24kb" }));
+  app.use(express.json({ limit: "64kb" }));
   app.use((req, res, next) => {
     if (
       req.method === "GET" &&
