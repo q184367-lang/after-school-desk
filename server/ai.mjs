@@ -1,4 +1,5 @@
-import { DAILY_PROMPT, DAILY_TASKS, NATURAL_WRITING, WECHAT_PATTERNS } from "./ai-prompt.mjs";
+import { chooseAdvice } from "../src/advice-variants.ts";
+import { DAILY_PROMPT, DAILY_TASKS, NATURAL_WRITING, WECHAT_PATTERNS, ADVICE_WRITING } from "./ai-prompt.mjs";
 import {
   dailyFeedbackIssue,
   missingDailyFacts,
@@ -217,9 +218,13 @@ export async function generateDaily(input, env) {
     return failure(503, "AI_NOT_CONFIGURED", "AI 未配置，请使用基础模板");
   const started = Date.now();
   const remaining = () => SERVER_AI_BUDGET_MS - (Date.now() - started);
+  const rotation = [...context.name + context.date].reduce((sum, char) => sum + char.charCodeAt(0), 0)
+    + (Number.isSafeInteger(input?.feedback?.generationCount) ? input.feedback.generationCount : 0);
+  const suggestionPlan = (context.record.improvements || []).map((label) => ({label, wording: chooseAdvice(label, rotation, context.draft || "")}));
   const modelInput = {
     ...context,
     wordingHints: dailyWordingHints(context.record),
+    suggestionPlan,
   };
   // One attempt, then a single retry. A lone configured model is retried once.
   const attempts =
@@ -231,7 +236,7 @@ export async function generateDaily(input, env) {
   for (const [attemptIndex, model] of attempts.entries()) {
     if (remaining() < 1500) break;
     const systemPrompt =
-      [DAILY_PROMPT, NATURAL_WRITING, WECHAT_PATTERNS, DAILY_TASKS[context.operation], layout, issue && (context.operation === "generate" ? correctionPrompt : "上次改写未通过事实检查。仍以原draft为底稿，只修正未通过的部分，不用模板替换人工修改。"), retryGuidance[issue]]
+      [DAILY_PROMPT, NATURAL_WRITING, WECHAT_PATTERNS, ADVICE_WRITING, DAILY_TASKS[context.operation], layout, issue && (context.operation === "generate" ? correctionPrompt : "上次改写未通过事实检查。仍以原draft为底稿，只修正未通过的部分，不用模板替换人工修改。"), retryGuidance[issue]]
         .filter(Boolean)
         .join("\n");
     const input = {
@@ -281,7 +286,7 @@ export async function generateDaily(input, env) {
           // Only restore known selected facts; never repair contradictory or invented claims.
           const factual = missingFacts.filter((item) => !context.record.improvements?.includes(item.label));
           const suggestions = missingFacts.filter((item) => context.record.improvements?.includes(item.label));
-          const repaired = [text.trim(), ...factual.map((item) => item.wording + "。"), suggestions.length ? "建议：" + suggestions.map((item) => item.wording).join("；") + "。" : ""].filter(Boolean).join("\n\n");
+          const repaired = [text.trim(), ...factual.map((item) => item.wording + "。"), suggestions.length ? "建议：" + suggestions.map((item) => suggestionPlan.find((plan) => plan.label === item.label)?.wording || item.wording).join("；") + "。" : ""].filter(Boolean).join("\n\n");
           if (!dailyFeedbackIssue(repaired, context.name, context.record))
             return {status: 200, body: {text: repaired, model, source: "ai", factsRestored: true}};
         }

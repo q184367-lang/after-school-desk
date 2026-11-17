@@ -1,3 +1,4 @@
+import { adviceVariants } from "../src/advice-variants.ts";
 import { validParentFeedback } from "./feedback-validation.mjs";
 import {
   advice,
@@ -116,7 +117,7 @@ function templatePhrase(label) {
 export function phrasesFor(label) {
   return [
     ...new Set(
-      [label, templatePhrase(label), ...(SYNONYMS[label] || [])].filter(Boolean),
+      [label, templatePhrase(label), ...(SYNONYMS[label] || []), ...(adviceVariants[label] || [])].filter(Boolean),
     ),
   ];
 }

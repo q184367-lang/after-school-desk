@@ -29,3 +29,10 @@ it('两次自然改写仍遗漏时，只补回已选事实再校验，不丢弃�
  const r=await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成',handwriting:'基本工整',improvements:['检查习惯','审题习惯']}},operation:'generate',style:'自然亲切',emoji:false},env);
  expect(r.body.source).toBe('ai');expect(r.body.text).toContain('今天作业全部完成。');expect(r.body.text).toContain('书写基本工整');expect(r.body.text).toContain('做完后留一点时间自己检查');expect(r.body.text).toContain('动笔前把题目要求读完整');expect(r.body.factsRestored).toBe(true);
 });
+it('AI建议计划避开当前原句，重新生成会轮换具体行动',async()=>{
+ const plans:any[]=[];vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{plans.push(JSON.parse(JSON.parse(init.body).messages[1].content).suggestionPlan);return Response.json({choices:[{message:{content:'建议：做完后留一点时间自己检查。'}}]})}));
+ for(const generationCount of [0,1,2]) await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{improvements:['检查习惯']},generationCount},operation:'generate',style:'自然亲切',emoji:false},env);
+ expect(new Set(plans.slice(0,3).map(p=>p[0].wording)).size).toBe(3);
+ await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{improvements:['检查习惯']},text:'建议：做完后留一点时间自己检查。'},operation:'restyle',style:'自然亲切',emoji:false},env);
+ expect(plans.at(-1)[0].wording).not.toBe('做完后留一点时间自己检查');
+});

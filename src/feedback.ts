@@ -1,3 +1,4 @@
+import { chooseAdvice } from "./advice-variants.ts";
 import type { Feedback, Style } from "./domain";
 import { subjects } from "./feedback-options.ts";
 export const sentences: Record<string, string> = {
@@ -264,7 +265,7 @@ export function createFeedback(
     ...(details.social || []),
   ].map((item) => sentences[item] || item);
   const recommendations = r.improvements.map(
-    (item) => advice[item] || `关注${item}`,
+    (item) => chooseAdvice(item, variant),
   );
   const family = details.family || [];
   const event = parentNote(r.event);
