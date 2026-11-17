@@ -125,3 +125,10 @@ it("学校状态与笼统全部完成冲突时拒绝，不误伤另一科完成"
     acceptDailyFeedback("语文作业已完成。数学作业留在学校。", "虚拟学生", r),
   ).toBe(true);
 });
+it('只核实一科完成时不能把所有作业写成全部完成',async()=>{
+ // @ts-expect-error service boundary
+ const {acceptDailyFeedback}=await import('../server/fact-check.mjs');
+ const r={subjectChecks:{chinese:{homeworkStatus:'已完成',learningNote:''}}};
+ expect(acceptDailyFeedback('今天所有作业都完成了。语文作业已完成。','虚拟学生',r)).toBe(false);
+ expect(acceptDailyFeedback('语文作业已完成。','虚拟学生',r)).toBe(true);
+});

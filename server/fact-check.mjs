@@ -328,7 +328,7 @@ export function coversCheckedOptions(text, record) {
 export function dailyFeedbackIssue(text, name, record) {
   record = effectiveObservation(record);
   const statuses = Object.values(record.subjectChecks||{}).map(c=>c.homeworkStatus).filter(Boolean);
-  if(statuses.some(status=>status!=="已完成") && /(?:所有|全部|各科)(?:的)?作业(?:已经|已|都|全部|均)*完成|作业(?:都已|都|全部|均已|均)完成/.test(text)) return "contradicted_fact";
+  if(statuses.length && (statuses.length < 3 || statuses.some(status=>status!=="已完成")) && /(?:所有|全部|各科)(?:的)?作业(?:已经|已|都|全部|均)*完成|作业(?:都已|都|全部|均已|均)完成/.test(text)) return "contradicted_fact";
   for (const [subject, id] of SUBJECTS) {
     const status = record.subjectChecks?.[id]?.homeworkStatus;
     if (!status) continue;
