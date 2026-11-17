@@ -253,6 +253,8 @@ export async function generateDaily(input, env) {
       : [config.models[0], config.models[0]];
   let issue = "";
   let missingFacts = [];
+  let retainedAdvice = "";
+  const adviceSentence = /(?:建议[：:]?|下次(?:可以|先|不妨)|接下来可以)[^。！？\n]+[。！？]?/u;
   for (const [attemptIndex, model] of attempts.entries()) {
     if (remaining() < 1500) break;
     const systemPrompt =
@@ -298,7 +300,12 @@ export async function generateDaily(input, env) {
       if (typeof text !== "string" || !text.trim() || text.length > 5000)
         continue;
       text = formatParentText(normalizeSubjectHeadings(text), context.emoji);
+      if (retainedAdvice && !adviceSentence.test(text)) text = text.trim() + "\n\n" + retainedAdvice;
       issue = dailyFeedbackIssue(text, context.name, context.record);
+      if (issue === "missing_checked_fact" && !retainedAdvice) {
+        const candidate = text.match(adviceSentence)?.[0] || "";
+        if (!/\d+\s*(?:分钟|小时|次|遍|天)/.test(candidate)) retainedAdvice = candidate;
+      }
       if (issue) {
         missingFacts = missingDailyFacts(text, context.record);
         if (issue === "missing_checked_fact" && attemptIndex === attempts.length - 1 && missingFacts.length) {

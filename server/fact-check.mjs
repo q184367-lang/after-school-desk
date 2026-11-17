@@ -147,8 +147,34 @@ function claimMatches(text, phrase) {
   return phraseMatches(text, phrase) && !negatedPhrase(text, phrase);
 }
 
-function covered(text, label) {
-  return phrasesFor(label).some((phrase) => phraseMatches(text, phrase));
+function learningNoteCovered(text, note, record) {
+  const compact = (value) => [...String(value).replace(/[\s，。！？、；：,.!?;:“”"'（）()]/gu, "")];
+  const source = compact(note), output = compact(text);
+  const relatedTags = Object.entries(record?.subjectChecks||{}).filter(([,c])=>c.learningNote===note).flatMap(([id])=>record.details?.[id]||[]).join("");
+  const connectiveChars = new Set([...note + relatedTags + "的了时还在需要一些特别是目前老师做也并且以及和与对于这方面今天本次学习练习中"]);
+  if(source.length < 5) return false;
+  // Every original character must remain in order. Only non-negating connective
+  // additions are allowed; inserted digits or scope changes do not count.
+  for(let start=0,attempted=0; start<output.length && attempted<32; start++) {
+    if(output[start]!==source[0]) continue;
+    attempted++;
+    let index=0,end=start,added="";
+    for(let at=start; at<output.length && index<source.length; at++) {
+      if(output[at]===source[index]) index++; else added+=output[at];
+      end=at;
+    }
+    if(index!==source.length) return false;
+    const prefix=output.slice(Math.max(0,start-3),start).join("");
+    if(/(?:不是|并非|没有|不)$/.test(prefix)) continue;
+    if(/[\d不没未非]|全部|基本|部分|可能|似乎|以前|昨天/.test(added)) continue;
+    if([...added].some(char=>!connectiveChars.has(char))) continue;
+    if(end>=start) return true;
+  }
+  return false;
+}
+function covered(text, label, record) {
+  if(phrasesFor(label).some((phrase) => phraseMatches(text, phrase))) return true;
+  return Object.values(record?.subjectChecks||{}).some(c=>c.learningNote===label) && learningNoteCovered(text,label,record);
 }
 
 function checkedOptions(record) {
@@ -179,7 +205,7 @@ function checkedOptions(record) {
 
 export function missingDailyFacts(text, record) {
   return [...new Set(checkedOptions(record))]
-    .filter((label) => !covered(text, label))
+    .filter((label) => !covered(text, label, record))
     .map((label) => ({label, wording: templatePhrase(label) || label}));
 }
 
@@ -318,7 +344,7 @@ export function inventedFact(text, record) {
 
 export function coversCheckedOptions(text, record) {
   return (
-    checkedOptions(record).every((label) => covered(text, label)) &&
+    checkedOptions(record).every((label) => covered(text, label, record)) &&
     Object.values(record.accuracy || {}).every(
       (rate) => typeof rate !== "number" || text.includes(String(rate)),
     )

@@ -137,3 +137,14 @@ it('重试参考只保留观察事实，不以固定模板建议覆盖个性化�
  await generateDaily({name:'虚拟学生',feedback:{studentId:'s',date:'2026-11-17',record:{subjectChecks:{math:{homeworkStatus:'基本完成',learningNote:'最后一问漏读了要求。'}},improvements:['审题习惯']}},operation:'generate',style:'自然亲切',emoji:false},env);
  const retry=JSON.parse(calls[1].messages[1].content);expect(retry.referenceDraft).not.toContain('建议：');expect(retry.requiredLearningNotes[0].text).toBe('最后一问漏读了要求。');expect(calls[1].messages[0].content).toContain('重试仍须给出针对当天困难的具体建议');
 });
+it('具体记录仅加入衔接词时直接接受，不再把原句重复补在结尾',async()=>{
+ const text='数学作业基本完成。做数学应用题时还需要引导，最后一问还没有完成，需要先读清问题。下次可以先说出最后一问的要求。';
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({choices:[{message:{content:text}}]})));
+ const r=await generateDaily({name:'虚拟学生',feedback:{studentId:'s',date:'2026-11-17',record:{subjectChecks:{math:{homeworkStatus:'基本完成',learningNote:'应用题最后一问还没有完成，需要先读清问题。'}},details:{math:['应用题需要引导']}}},operation:'generate',style:'自然亲切',emoji:false},env);
+ expect(r.body.source).toBe('ai');expect(r.body.text).toBe(text);expect(r.body.factsRestored).toBeUndefined();
+});
+it('首次文案仅漏观察时，保留其有效个性化建议，不被重试取消',async()=>{
+ let n=0;vi.stubGlobal('fetch',vi.fn(async()=>Response.json({choices:[{message:{content:++n===1?'数学作业基本完成。下次先把最后一问的要求说清楚，再尝试列式。':'数学作业基本完成。最后一问漏读了要求。'}}]})));
+ const r=await generateDaily({name:'虚拟学生',feedback:{studentId:'s',date:'2026-11-17',record:{subjectChecks:{math:{homeworkStatus:'基本完成',learningNote:'最后一问漏读了要求。'}}}},operation:'generate',style:'自然亲切',emoji:false},env);
+ expect(r.body.source).toBe('ai');expect(r.body.text).toContain('最后一问漏读了要求');expect(r.body.text).toContain('下次先把最后一问的要求说清楚，再尝试列式');
+});

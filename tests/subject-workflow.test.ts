@@ -132,3 +132,10 @@ it('只核实一科完成时不能把所有作业写成全部完成',async()=>{
  expect(acceptDailyFeedback('今天所有作业都完成了。语文作业已完成。','虚拟学生',r)).toBe(false);
  expect(acceptDailyFeedback('语文作业已完成。','虚拟学生',r)).toBe(true);
 });
+it('具体笔记的衔接容错不接受插入否定、数字或范围改变',async()=>{
+ // @ts-expect-error service boundary
+ const {coversCheckedOptions}=await import('../server/fact-check.mjs');
+ const record={subjectChecks:{math:{learningNote:'应用题第3问已经完成'}}};
+ expect(coversCheckedOptions('应用题时，第3问已经完成。',record)).toBe(true);
+ for(const text of ['应用题第30问已经完成。','应用题第3问已经未完成。','应用题第3问已经基本完成。','应用题第3问已经严重完成。'])expect(coversCheckedOptions(text,record),text).toBe(false);
+});
