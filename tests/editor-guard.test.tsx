@@ -419,3 +419,27 @@ it('语气、篇幅、应用和润色在同一操作区，历史原文不被排�
  expect(controls.textContent).toContain('表情已关闭');
  expect(area().value).toBe('原文📖 保留人工格式');
 });
+it('三科学科录入独立保存状态与具体情况，不再出现检查订正表格',async()=>{
+ renderEditor('', 'record');
+ expect(document.querySelectorAll('.subject-record-card')).toHaveLength(3);
+ const select=document.querySelector('[aria-label="语文作业情况"]') as HTMLSelectElement;
+ expect(select).not.toBeNull();expect(select.textContent).toContain('没有布置该学科作业');
+ await act(async()=>{select.value='没有布置该学科作业';select.dispatchEvent(new Event('change',{bubbles:true}));});
+ const note=document.querySelector('[aria-label="语文具体学习情况"]') as HTMLTextAreaElement;
+ await act(async()=>{const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!;setter.call(note,'阅读时能找到依据');note.dispatchEvent(new Event('input',{bubbles:true}));note.dispatchEvent(new Event('change',{bubbles:true}));});
+ const f=Object.values(saved.feedbacks)[0];expect(f.record.subjectChecks?.chinese?.homeworkStatus).toBe('没有布置该学科作业');expect(f.record.subjectChecks?.math?.homeworkStatus).toBeUndefined();
+ expect(document.querySelector('[aria-label="语文订正情况"]')).toBeNull();
+ expect(document.querySelector('.desktop-draft-preview')).not.toBeNull();
+});
+it('篇幅语气显示完整名称，各科学科相反标签不同时保留',async()=>{
+ renderEditor('', 'record');
+ await act(async()=>{button('朗读较流利')!.click();});
+ const expand=Array.from(document.querySelectorAll('.subject-record-card button')).find(b=>b.textContent==='更多反馈选项') as HTMLButtonElement;
+ await act(async()=>expand.click());
+ await act(async()=>button('朗读容易漏字')!.click());
+ expect(Object.values(saved.feedbacks)[0].record.details?.chinese).toContain('朗读容易漏字');
+ expect(Object.values(saved.feedbacks)[0].record.details?.chinese).not.toContain('朗读较流利');
+ renderEditor('测试文案');
+ expect(document.querySelector('[aria-label="篇幅"]')?.textContent).toContain('简短反馈');
+ expect(document.querySelector('[aria-label="语气"]')?.textContent).toContain('自然亲切');
+});

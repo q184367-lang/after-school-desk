@@ -1,3 +1,4 @@
+import { SubjectCards } from "./SubjectCards";
 import { formatParentText } from "../text-format";
 import { AI_CONFIG_PROBLEM, CLIENT_AI_TIMEOUT_MS, requestDailyAI } from "../ai-client";
 import { askConfirm } from "../confirm";
@@ -503,83 +504,7 @@ export function Editor({
                   }
                 />
               </div>
-              <section className="subject-table">
-                <h2>作业情况</h2>
-                <div className="subject-column-labels">
-                  <span />
-                  <span>检查</span>
-                  <span>订正</span>
-                </div>
-                {subjects.map((subject) => (
-                  <div className="subject-line" key={subject.id}>
-                    <label>{subject.name}</label>
-                    <select
-                      aria-label={`${subject.name}检查情况`}
-                      value={
-                        f.record.subjectChecks?.[subject.id]?.inspection || ""
-                      }
-                      onChange={(e) =>
-                        updateRecord(
-                          e.target.value
-                            ? selectSubjectCheck(
-                                f.record,
-                                subject.id,
-                                "inspection",
-                                e.target.value,
-                              )
-                            : {
-                                ...f.record,
-                                subjectChecks: {
-                                  ...f.record.subjectChecks,
-                                  [subject.id]: {
-                                    ...f.record.subjectChecks?.[subject.id],
-                                    inspection: undefined,
-                                  },
-                                },
-                              },
-                        )
-                      }
-                    >
-                      <option value="">未选择</option>
-                      {inspectionOptions.map((v) => (
-                        <option key={v}>{v}</option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label={`${subject.name}订正情况`}
-                      value={
-                        f.record.subjectChecks?.[subject.id]?.correction || ""
-                      }
-                      onChange={(e) =>
-                        updateRecord(
-                          e.target.value
-                            ? selectSubjectCheck(
-                                f.record,
-                                subject.id,
-                                "correction",
-                                e.target.value,
-                              )
-                            : {
-                                ...f.record,
-                                subjectChecks: {
-                                  ...f.record.subjectChecks,
-                                  [subject.id]: {
-                                    ...f.record.subjectChecks?.[subject.id],
-                                    correction: undefined,
-                                  },
-                                },
-                              },
-                        )
-                      }
-                    >
-                      <option value="">未选择</option>
-                      {correctionOptions.map((v) => (
-                        <option key={v}>{v}</option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
-              </section>
+              <SubjectCards record={f.record} onChange={updateRecord} />
               <section className="daily-behaviour">
                 <h2>今日表现</h2>
                 <label className="value-row">
@@ -671,8 +596,9 @@ export function Editor({
           {isAfterSchool(f) && (
             <ScoreCard studentId={f.studentId} date={f.date} />
           )}
+          <aside className="desktop-draft-preview surface"><h2>反馈预览</h2><p className="muted">{stale ? "记录已更新，当前文案需重新生成或修改。" : "生成后核对，实际发送后手动标记。"}</p><p className="desktop-preview-text">{f.text || "填写左侧记录后点击AI生成反馈。"}</p>{f.text && <button className="secondary wide" onClick={()=>{if(confirmLeave())setStage("review")}}>编辑与复制反馈</button>}</aside>
           <p className="editor-caption">
-            仅使用本次记录生成，未记录内容不评价。
+            依据当天记录生成，并参考近期反馈避免重复建议。
           </p>
           <div className="sticky-action">
             <button
@@ -712,8 +638,8 @@ export function Editor({
                       setLength(e.target.value as "简短" | "详细")
                     }
                   >
-                    <option>简短</option>
-                    <option>详细</option>
+                    <option value="简短">简短反馈</option>
+                    <option value="详细">详细反馈</option>
                   </select>
                 </label>
                 <label>
@@ -723,9 +649,9 @@ export function Editor({
                     value={style}
                     onChange={(e) => setStyle(e.target.value as Style)}
                   >
-                    <option value="自然亲切">自然</option>
-                    <option value="温和鼓励">温和</option>
-                    <option value="简洁专业">专业</option>
+                    <option value="自然亲切">自然亲切</option>
+                    <option value="温和鼓励">温和鼓励</option>
+                    <option value="简洁专业">简洁专业</option>
                   </select>
                 </label>
               </div>

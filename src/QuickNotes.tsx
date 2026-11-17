@@ -113,7 +113,7 @@ export function QuickNotes({
         <span>按需展开</span>
       </div>
       <div className="more-observations">
-        {noteGroups.slice(2).map((group) => {
+        {noteGroups.slice(2).filter(group=>includeSubjects || !["chinese","math","english"].includes(group.id)).map((group) => {
           const values = chosen(group.id);
           return (
             <details className="observation-group" key={group.id}>
