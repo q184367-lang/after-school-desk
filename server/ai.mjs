@@ -1,6 +1,7 @@
 import { DAILY_PROMPT, DAILY_TASKS, NATURAL_WRITING, WECHAT_PATTERNS } from "./ai-prompt.mjs";
 import {
   dailyFeedbackIssue,
+  missingDailyFacts,
   dailyWordingHints,
   normalizeSubjectHeadings,
   stripDecorativeEmoji,
@@ -156,10 +157,10 @@ function templateFallback(context, reason) {
 const retryGuidance = {
   fact_or_layout: "核对称呼、科目行格式，移除记录中没有的评价或科目。",
   contradicted_fact: "依据草稿修正与记录相反的陈述和未经记录的评价。",
-  missing_checked_fact: "逐项对照 wordingHints，把漏掉的勾选项补齐。",
+  missing_checked_fact: "逐项对照 wordingHints，把漏掉的勾选项补齐。missingFacts中列出具体遗漏项和已认可的措辞，须保留其含义；建议类合并表达，不可省略。",
 };
 const correctionPrompt =
-  "上次生成的文案未通过核对。这次使用 referenceDraft 作为底稿，逐条保留事实与对应科目。只做轻量的语序和衔接调整，保留选项原词或底稿的对应表述。省略可选的建议和评价。";
+  "上次生成的文案未通过核对。这次使用 referenceDraft 作为底稿，逐条保留事实与对应科目。只做轻量的语序和衔接调整，保留选项原词或底稿的对应表述。可以省略未勾选的可选建议和评价，但必须保留所有已勾选的需要关注项；可合并成一句建议。";
 
 export async function generateDaily(input, env) {
   let context;
@@ -226,15 +227,18 @@ export async function generateDaily(input, env) {
       ? config.models.slice(0, 2)
       : [config.models[0], config.models[0]];
   let issue = "";
+  let missingFacts = [];
   for (const model of attempts) {
     if (remaining() < 1500) break;
     const systemPrompt =
       [DAILY_PROMPT, NATURAL_WRITING, WECHAT_PATTERNS, DAILY_TASKS[context.operation], layout, issue && (context.operation === "generate" ? correctionPrompt : "上次改写未通过事实检查。仍以原draft为底稿，只修正未通过的部分，不用模板替换人工修改。"), retryGuidance[issue]]
         .filter(Boolean)
         .join("\n");
-    const input = issue && context.operation === "generate"
-      ? { ...modelInput, referenceDraft: renderReference(context) }
-      : modelInput;
+    const input = {
+      ...modelInput,
+      ...(issue ? {missingFacts} : {}),
+      ...(issue && context.operation === "generate" ? {referenceDraft: renderReference(context)} : {}),
+    };
     try {
       const upstream = await fetch(config.endpoint, {
         method: "POST",
@@ -271,7 +275,7 @@ export async function generateDaily(input, env) {
       if (!context.emoji) text = stripDecorativeEmoji(text);
       text = normalizeSubjectHeadings(text);
       issue = dailyFeedbackIssue(text, context.name, context.record);
-      if (issue) continue;
+      if (issue) { missingFacts = missingDailyFacts(text, context.record); continue; }
       return { status: 200, body: { text: text.trim(), model, source: "ai" } };
     } catch {
       /* Timeout, network, or a broken payload can use the one retry. */

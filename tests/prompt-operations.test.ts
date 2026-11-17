@@ -19,3 +19,8 @@ it('日常微信、简短清楚与事件优先规则会进入实际模型请求'
  await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成'}},operation:'generate',style:'自然亲切',emoji:false},env);
  const prompt=sent.messages[0].content;expect(prompt).toContain('日常微信型');expect(prompt).toContain('简短清楚型');expect(prompt).toContain('具体事情型');expect(prompt).toContain('不固定开头和结尾');
 });
+it('遗漏事实重试提供具体缺失项与认可措辞，不再要求省略已选建议',async()=>{
+ const calls:any[]=[];vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{const sent=JSON.parse(init.body);calls.push(sent);return Response.json({choices:[{message:{content:calls.length===1?'今天作业全部完成。':'今天作业全部完成。建议做完后留一点时间自己检查，动笔前把题目要求读完整。'}}]})}));
+ const r=await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成',improvements:['检查习惯','审题习惯']}},operation:'generate',style:'自然亲切',emoji:false},env);
+ expect(r.body.source).toBe('ai');const retry=JSON.parse(calls[1].messages[1].content);expect(retry.missingFacts.map((v:any)=>v.label)).toEqual(['检查习惯','审题习惯']);expect(retry.missingFacts[0].wording).toContain('做完后留一点时间自己检查');expect(calls[1].messages[0].content).not.toContain('省略可选的建议');
+});

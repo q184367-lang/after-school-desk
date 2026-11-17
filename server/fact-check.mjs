@@ -28,6 +28,11 @@ export function stripDecorativeEmoji(text) {
 }
 
 const SYNONYMS = {
+  主动开始作业: ["主动开始写作业", "主动着手写作业", "主动着手完成作业", "主动动笔", "自己开始写作业"],
+  英语背诵仍需练习: ["英语背诵还需练习", "英语背诵还需要练习", "英语背诵仍需巩固", "背诵还需要练习", "背诵还需巩固", "背诵仍需练习"],
+  发音需要纠正: ["发音还需要纠正", "发音需要调整", "发音还需纠正"],
+  检查习惯: ["留出时间检查", "留点时间检查", "完成后检查", "做完后检查", "完成作业后检查", "检查一下有没有遗漏"],
+  审题习惯: ["把题目要求看完整", "把题目条件看完整", "先看清题目要求", "仔细读题", "读清题目要求"],
   全部完成: [
     "都已完成", "已全部完成", "作业都完成", "作业都做完",
     "作业全做完", "作业都已做完", "作业都已经做完",
@@ -179,6 +184,12 @@ function checkedOptions(record) {
   ];
   for (const list of lists) if (Array.isArray(list)) items.push(...list);
   return items;
+}
+
+export function missingDailyFacts(text, record) {
+  return [...new Set(checkedOptions(record))]
+    .filter((label) => !covered(text, label))
+    .map((label) => ({label, wording: templatePhrase(label) || label}));
 }
 
 export function dailyWordingHints(record) {

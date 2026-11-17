@@ -144,3 +144,11 @@ it("装饰表情会连同肤色和按键序列一起去掉", () => {
   expect(stripped).not.toContain("\u20E3");
   expect(stripped).not.toMatch(/1/);
 });
+
+it('允许截图相关评价的自然同义表达，否定和遗漏仍拒绝',()=>{
+ const r={...empty,attitudes:['主动开始作业'],details:{english:['英语背诵仍需练习','发音需要纠正']}};
+ const text='今天能主动开始写作业。\n🔤 英语：背诵仍需练习，发音还需纠正。';
+ expect(acceptDailyFeedback(text,'虚拟学生',r)).toBe(true);
+ expect(acceptDailyFeedback(text.replace('主动开始写作业','没有主动开始写作业'),'虚拟学生',r)).toBe(false);
+ expect(acceptDailyFeedback(text.replace('，发音还需纠正',''),'虚拟学生',r)).toBe(false);
+});
