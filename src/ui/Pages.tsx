@@ -15,7 +15,6 @@ import {
   ArrowLeft,
   Copy,
   Send,
-  Clock,
 } from "lucide-react";
 import {
   blank,
@@ -43,9 +42,6 @@ export function Home() {
         (filter === "未完成" && get(s.id).status !== "已发送") ||
         (filter === "已发送" && get(s.id).status === "已发送"),
     );
-  const historical = Object.values(data.feedbacks).filter(
-    (f) => f.date < date && f.status !== "已发送",
-  );
   const next = active.find((s) => get(s.id).status !== "已发送");
   return (
     <div className="page home-page">
@@ -86,22 +82,6 @@ export function Home() {
           <ChevronRight size={15} />
         </button>
       </div>
-      {sent < active.length && (
-        <button className="reminder" onClick={() => setFilter("未完成")}>
-          <span>还有 {active.length - sent} 份反馈待完成</span>
-          <span>
-            查看未完成
-            <ChevronRight size={15} />
-          </span>
-        </button>
-      )}
-      {historical.length > 0 && (
-        <button className="history-alert" onClick={() => navigate("history")}>
-          <Clock size={15} />
-          还有 {historical.length} 份历史反馈未发送
-          <ChevronRight size={14} />
-        </button>
-      )}
       <section className="surface student-surface">
         <SearchBox value={search} onChange={setSearch} />
         <div className="segments">

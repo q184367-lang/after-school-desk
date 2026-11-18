@@ -340,36 +340,6 @@ main {
 .progress-summary progress::-moz-progress-bar {
   background: var(--blue);
 }
-.reminder {
-  background: #fff5df;
-  color: #8f6720;
-  border-radius: 12px;
-  display: flex;
-  justify-content: space-between;
-  width: 100%;
-  padding: 13px 15px;
-  margin-bottom: 15px;
-  font-size: 13px;
-  text-align: left;
-}
-.reminder > span:last-child {
-  display: flex;
-  align-items: center;
-  font-size: 12px;
-  color: #927132;
-}
-.history-alert {
-  display: flex;
-  width: 100%;
-  justify-content: flex-start;
-  gap: 8px;
-  color: #947044;
-  padding: 10px 3px 18px;
-  font-size: 12px;
-}
-.history-alert > svg:last-child {
-  margin-left: auto;
-}
 .student-surface {
   padding-top: 17px;
 }
@@ -1555,14 +1525,6 @@ main {
     left: 54px;
     right: 14px;
   }
-  .reminder {
-    padding: 12px;
-    font-size: 12px;
-    gap: 6px;
-  }
-  .reminder > span:last-child {
-    font-size: 11px;
-  }
   .student-surface {
     padding-top: 14px;
   }
@@ -2299,8 +2261,7 @@ body { background:var(--page); color:var(--text); }
 .subject-conflict { color:var(--text); background:var(--surface-subtle); border-left:3px solid var(--blue); padding:12px; font-size:13px; line-height:1.7; margin-bottom:12px; }
 
 [data-theme="dark"] .settings-list .switch:checked { background: #1766bc; }
-[data-theme="dark"] .reminder { background: #362e20; }
-[data-theme="dark"] :is(.reminder, .reminder > span:last-child, .history-alert, .historical-note, .unsaved-label, .badge-待审核) { color: #f1cf90; }
+[data-theme="dark"] :is(.historical-note, .unsaved-label, .badge-待审核) { color: #f1cf90; }
 [data-theme="dark"] :is(.success-inline, .badge-待发送, .draft-actions .ai-polish-action, .growth-entry-links button) { color: var(--blue); }
 [data-theme="dark"] .danger-zone button { color: #ffaca8; }
 [data-theme="dark"] .secondary { border-color: #606773; }
