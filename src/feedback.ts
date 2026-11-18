@@ -228,6 +228,10 @@ export function createFeedback(
     for (let i = 1; i < core.length; i++) core[i] = gentle[core[i]] || core[i];
   }
   const details = r.details || {};
+  const parentMessage = dailyLayout || Object.values(r.subjectChecks || {}).some(isSubjectRecord);
+  const finished = subjects.filter(subject => r.subjectChecks?.[subject.id]?.homeworkStatus === "已完成");
+  const groupFinished = parentMessage && finished.length > 1;
+  const completedDetails: string[] = [];
   const subjectLines = subjects.flatMap((s) => {
     const check = r.subjectChecks?.[s.id],
       rate = r.accuracy?.[s.id];
@@ -264,9 +268,23 @@ export function createFeedback(
       const note = parentNote(check?.learningNote || "");
       const labels = subjectTags.map(item => sentences[item] || item)
         .map(value => value.startsWith(s.name) ? value.slice(s.name.length) : value);
-      const headline = [status, ...labels.filter(label => !note.includes(label))].filter(Boolean).join("，");
+      const grouped = groupFinished && check?.homeworkStatus === "已完成";
+      const detail = labels.filter(label => !note.includes(label)).join("，");
+      if (grouped) {
+        // Keep notes attributed to the observed subject after combining statuses.
+        if (!detail && !note) return [];
+        if (detail) {
+          // Keep an explicit subject when several observations share a sentence.
+          const wording = /^(朗读|单词)/.test(detail) ? s.name + detail
+            : s.name + "方面，" + detail;
+          completedDetails.push(wording);
+        }
+        if (note) completedDetails.push(note.startsWith(s.name) ? note : s.name + "方面，" + note);
+        return [];
+      }
+      const headline = [status, detail].filter(Boolean).join("，");
       const line = [headline && punctuate(headline), note && punctuate(note)].filter(Boolean).join("");
-      return [!status ? s.name + "：" + line : line];
+      return [!status ? s.name + "方面，" + line : line];
     }
     return [status ? join([status, ...extra]) : s.name + "：" + join(extra)];
   });
@@ -281,15 +299,31 @@ export function createFeedback(
   );
   const family = details.family || [];
   const event = parentNote(r.event);
-  if (dailyLayout || Object.values(r.subjectChecks || {}).some(isSubjectRecord)) {
+  if (parentMessage) {
     const next = includeAction ? dailyActions(r, variant)[0] : "";
-    const common = [...new Set([event, ...core, ...observed].filter(Boolean))]
-      .map(punctuate).join("");
-    const urgent = /明天|明早|带回|带来|待补交/.test(event);
-    const blocks = urgent ? [common, subjectLines.join("\n")] : [subjectLines.join("\n"), common];
-    if (!blocks.some(Boolean) && !next && includeAction) return name + "家长您好！";
-    return formatParentText([...blocks, next && punctuate(next)]
-      .filter(Boolean).join("\n\n"), emoji);
+    const completed = groupFinished
+      ? finished.map(subject => subject.name).join(finished.length === 2 ? "和" : "、") + "作业都完成了。"
+      : "";
+    const coursework = [completed, ...subjectLines].filter(Boolean);
+    if (completedDetails.length) {
+      // Complete notes may contain punctuation of their own.
+      const detailsText = completedDetails.some(value => /[。！？\n]/.test(value))
+        ? completedDetails.map(punctuate).join("") : punctuate(completedDetails.join("，"));
+      coursework.push(detailsText);
+    }
+    const common = [...new Set([...core, ...observed].filter(Boolean))]
+      .filter(value => !event.includes(value)).join("，");
+    const classroom = common.replace("书写工整清晰", "写字工整清楚")
+      .replace("课堂上能够遵守纪律", "上课时遵守纪律");
+    const observations = [event && punctuate(event), classroom && punctuate(classroom)].filter(Boolean).join("");
+    const blocks = [observations, coursework.join(coursework.join("").length > 100 ? "\n" : ""), next && punctuate(next)].filter(Boolean);
+    if (!blocks.length) return includeAction ? name + "家长您好！" : "";
+    const greeting = name + "家长您好，";
+    if (!/家长[，、 ]*您好|家长[，、 ]*你好/.test(blocks[0])) {
+      const lead = !event && classroom && !classroom.startsWith("今天") ? "今天" : "";
+      blocks[0] = greeting + lead + blocks[0];
+    }
+    return formatParentText(blocks.join(length === "简短" && blocks.join("").length < 80 ? "" : "\n\n"), emoji);
   }
   if (length === "简短") {
     // 保留全部已记录事实和待办，通过去掉套话、压缩结构缩短，不截断事实。

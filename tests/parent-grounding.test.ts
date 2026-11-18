@@ -46,3 +46,8 @@ it("真实活动和评价仍可润色，老师手写的题号和提醒必须保�
  const r=await generateDaily({name:"虚拟",feedback:{...f,text,record},style:"温和鼓励",operation:"restyle"},{AI_API_KEY:"virtual",AI_BASE_URL:"https://example.invalid"});
  expect(r.body.source).toBe("ai");expect(r.body.text).toContain(note);
 });
+it("家长微信合并已完成科目，用孩子的具体情况开头，学校去向单独保留",()=>{
+ const message=template("小禾",{...f,record:{...f.record,event:"读第二段时停下来查了一个字。",subjectChecks:{chinese:{homeworkStatus:"已完成"},english:{homeworkStatus:"已完成"},math:{homeworkStatus:"作业留在学校"}}}},"自然亲切",false,0,"详细",true);
+ expect(message).toMatch(/^小禾家长您好，读第二段/);
+ expect(message).toContain("语文和英语作业都完成了");expect(message).toContain("数学作业留在学校");expect(message).not.toContain("计算较准确");
+});

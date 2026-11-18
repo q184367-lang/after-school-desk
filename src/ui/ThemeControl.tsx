@@ -1,9 +1,9 @@
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { SunMoon } from "lucide-react";
 import { useWorkbench } from "../store";
 export type ThemePreference = "system" | "light" | "dark";
 export function useTheme(theme: ThemePreference = "system") {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const media =
       typeof window.matchMedia === "function"
         ? window.matchMedia("(prefers-color-scheme: dark)")
@@ -13,6 +13,7 @@ export function useTheme(theme: ThemePreference = "system") {
         theme === "system" ? (media?.matches ? "dark" : "light") : theme;
       document.documentElement.dataset.theme = resolved;
       document.documentElement.style.colorScheme = resolved;
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolved === "dark" ? "#121316" : "#f6f6f8");
     };
     apply();
     media?.addEventListener("change", apply);

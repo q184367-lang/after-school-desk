@@ -80,7 +80,7 @@ it("服务端接收新学科事实，近期上下文隔离且不传积分", asyn
   const result = await generateDaily(input, env);
   expect(result.body.source).toBe("ai");
   const context = JSON.parse(request.messages[1].content);
-  expect(context.facts[0].options[0]).toBe("数学作业留在学校。");
+  expect(context.facts[0].options[0]).toBe("虚拟学生家长您好，数学作业留在学校。");
   expect(JSON.stringify(context)).not.toContain("核对题目");
   expect(JSON.stringify(context)).not.toContain("score");
 });
