@@ -13,7 +13,7 @@ export async function requestDailyAI(
   body: unknown,
   signal?: AbortSignal,
   token = "",
-): Promise<{ text: string; model?: string; fallback?: boolean; reason?: string }> {
+): Promise<{ text: string; model?: string; fallback?: boolean; reason?: string; reviewNote?: string }> {
   let response: Response;
   try {
     response = await fetch("/api/polish", {
@@ -64,6 +64,7 @@ export async function requestDailyAI(
     ...(fallback
       ? {
           fallback: true,
+          ...(typeof result.reviewNote === "string" ? {reviewNote:result.reviewNote} : {}),
           ...(typeof result.reason === "string" ? { reason: result.reason } : {}),
         }
       : typeof result.model === "string"

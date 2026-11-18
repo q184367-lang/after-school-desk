@@ -48,7 +48,7 @@ it("服务端接收新学科事实，近期上下文隔离且不传积分", asyn
     vi.fn(async (_url, init) => {
       request = JSON.parse(init.body);
       return Response.json({
-        choices: [{ message: { content: "数学作业留在学校。" } }],
+        choices: [{ message: { content: JSON.stringify({lines:[{id:"r0",choice:0}],action:null}) } }],
       });
     }),
   );
@@ -80,8 +80,8 @@ it("服务端接收新学科事实，近期上下文隔离且不传积分", asyn
   const result = await generateDaily(input, env);
   expect(result.body.source).toBe("ai");
   const context = JSON.parse(request.messages[1].content);
-  expect(context.record.subjectChecks.math.homeworkStatus).toBe("作业留在学校");
-  expect(context.recentFeedbacks[0].content).toContain("核对题目");
+  expect(context.facts[0].options[0]).toBe("数学作业留在学校。");
+  expect(JSON.stringify(context)).not.toContain("核对题目");
   expect(JSON.stringify(context)).not.toContain("score");
 });
 it("服务端拒绝跨学生、未来、超30天或超过7条的近期来源", async () => {
@@ -127,24 +127,26 @@ it("近期长记录有界且客户端不带内部字段", () => {
   );
   expect(JSON.stringify(sources)).not.toContain("score");
 });
-it('补回带句号的具体记录不产生双句号，提示模型直接保留事件原句并给具体建议',async()=>{
- let request:any;vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{request=JSON.parse(init.body);return Response.json({choices:[{message:{content:'数学作业已完成。'}}]})}));
- const result=await generateDaily({name:'虚拟学生',feedback:{studentId:'s',date:'2026-11-17',record:{subjectChecks:{math:{homeworkStatus:'已完成',learningNote:'最后一问漏写单位。'}}}},operation:'generate',style:'自然亲切',emoji:false},env);
- expect(result.body.source).toBe('ai');expect(result.body.text).toContain('最后一问漏写单位。');expect(result.body.text).not.toContain('。。');expect(request.messages[0].content).toContain('直接保留learningNote中的事件原句');
+
+const input = {name:"虚拟学生",feedback:{studentId:"v",date:"2026-11-17",record:{subjectChecks:{math:{homeworkStatus:"已完成",learningNote:"最后一问漏写单位。"}}}},style:"自然亲切"};
+it("同一科的事实只出现一次，最多一个有具体依据的动作", async()=>{
+ vi.stubGlobal("fetch",vi.fn(async()=>Response.json({choices:[{message:{content:JSON.stringify({lines:[{id:"r0",choice:0}],action:0})}}]})));
+ const r=await generateDaily(input,env);
+ expect(r.body.source).toBe("ai");
+ expect(r.body.text.match(/最后一问漏写单位/g)).toHaveLength(1);
+ expect(r.body.text).toContain("核对一遍单位");
+ expect(r.body.text).not.toContain("。。");
 });
-it('重试参考只保留观察事实，不以固定模板建议覆盖个性化动作',async()=>{
- const calls:any[]=[];vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{calls.push(JSON.parse(init.body));return Response.json({choices:[{message:{content:calls.length===1?'数学作业基本完成。':'数学作业基本完成。最后一问漏读了要求。建议动笔前把题目要求读完整。'}}]})}));
- await generateDaily({name:'虚拟学生',feedback:{studentId:'s',date:'2026-11-17',record:{subjectChecks:{math:{homeworkStatus:'基本完成',learningNote:'最后一问漏读了要求。'}},improvements:['审题习惯']}},operation:'generate',style:'自然亲切',emoji:false},env);
- const retry=JSON.parse(calls[1].messages[1].content);expect(retry.referenceDraft).not.toContain('建议：');expect(retry.requiredLearningNotes[0].text).toBe('最后一问漏读了要求。');expect(calls[1].messages[0].content).toContain('重试仍须给出针对当天困难的具体建议');
+it("模型遗漏或错用证据时重试一次，拒绝未经核实的自由文本",async()=>{
+ const fetcher=vi.fn(async()=>Response.json({choices:[{message:{content:JSON.stringify({lines:[{id:"other",choice:0}],action:null,text:"计算很准确"})}}]}));
+ vi.stubGlobal("fetch",fetcher);
+ const r=await generateDaily(input,env);
+ expect(fetcher).toHaveBeenCalledTimes(2);
+ expect(r.body.source).toBe("template");expect(r.body.text).not.toContain("计算很准确");expect(r.body.text).toContain("最后一问漏写单位");
 });
-it('具体记录仅加入衔接词时直接接受，不再把原句重复补在结尾',async()=>{
- const text='数学作业基本完成。做数学应用题时还需要引导，最后一问还没有完成，需要先读清问题。下次可以先说出最后一问的要求。';
- vi.stubGlobal('fetch',vi.fn(async()=>Response.json({choices:[{message:{content:text}}]})));
- const r=await generateDaily({name:'虚拟学生',feedback:{studentId:'s',date:'2026-11-17',record:{subjectChecks:{math:{homeworkStatus:'基本完成',learningNote:'应用题最后一问还没有完成，需要先读清问题。'}},details:{math:['应用题需要引导']}}},operation:'generate',style:'自然亲切',emoji:false},env);
- expect(r.body.source).toBe('ai');expect(r.body.text).toBe(text);expect(r.body.factsRestored).toBeUndefined();
-});
-it('首次文案仅漏观察时，保留其有效个性化建议，不被重试取消',async()=>{
- let n=0;vi.stubGlobal('fetch',vi.fn(async()=>Response.json({choices:[{message:{content:++n===1?'数学作业基本完成。下次先把最后一问的要求说清楚，再尝试列式。':'数学作业基本完成。最后一问漏读了要求。'}}]})));
- const r=await generateDaily({name:'虚拟学生',feedback:{studentId:'s',date:'2026-11-17',record:{subjectChecks:{math:{homeworkStatus:'基本完成',learningNote:'最后一问漏读了要求。'}}}},operation:'generate',style:'自然亲切',emoji:false},env);
- expect(r.body.source).toBe('ai');expect(r.body.text).toContain('最后一问漏读了要求');expect(r.body.text).toContain('下次先把最后一问的要求说清楚，再尝试列式');
+it("一次失败的建议不会带入重试结果",async()=>{
+ let n=0;
+ vi.stubGlobal("fetch",vi.fn(async()=>Response.json({choices:[{message:{content:++n===1?"下次先看题目。":JSON.stringify({lines:[{id:"r0",choice:0}],action:null})}}]})));
+ const r=await generateDaily(input,env);
+ expect(r.body.source).toBe("ai");expect(r.body.text).not.toContain("下次");
 });

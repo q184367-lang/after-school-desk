@@ -1,3 +1,4 @@
+import { prepareGrounded, groundedPrompt, draftConflict } from "./grounded-daily.mjs";
 import { parentText } from "../src/weekly.ts";
 import { effectiveObservation, homeworkStatuses } from "../src/subject-record.ts";
 import { formatParentText } from "../src/text-format.ts";
@@ -144,6 +145,7 @@ function renderReference(context) {
       context.emoji,
       0,
       context.length || "简短",
+      true, context.dailyLayout,
     );
   } catch {
     /* A greeting is still safer than an upstream error. */
@@ -155,7 +157,7 @@ function templateFallback(context, reason) {
   return {
     status: 200,
     body: {
-      text: renderReference(context),
+      text: context.draft || renderReference(context),
       source: "template",
       fallback: true,
       ...(reason ? { reason } : {}),
@@ -203,6 +205,7 @@ export async function generateDaily(input, env) {
     });
     context = {
       name,
+      dailyLayout: typeof feedback.studentId === "string",
       recentFeedbacks,
       operation: operation || "generate",
       date: feedback.date,
@@ -240,8 +243,13 @@ export async function generateDaily(input, env) {
     + (Number.isSafeInteger(input?.feedback?.generationCount) ? input.feedback.generationCount : 0);
   const recentText = context.recentFeedbacks.map(row=>row.content).join("\n");
   const suggestionPlan = (context.record.improvements || []).map((label) => ({label, wording: chooseAdvice(label, rotation, (context.draft || "") + "\n" + recentText)}));
+  const modern = context.dailyLayout || Object.values(context.record.subjectChecks || {}).some(c => c.homeworkStatus !== undefined || c.learningNote !== undefined);
+  const evidence = modern ? prepareGrounded(context, rotation, recentText) : null;
+  const conflict = evidence && draftConflict(context.draft, context.record);
+  if (conflict) return {status: 200, body:{text:context.draft, fallback:true, reason:"DRAFT_CONFLICT", reviewNote:conflict}};
+  const {recentFeedbacks: _history, ...today} = context;
   const modelInput = {
-    ...context,
+    ...today,
     wordingHints: dailyWordingHints(context.record),
     suggestionPlan,
     requiredLearningNotes: Object.entries(context.record.subjectChecks || {}).filter(([,check])=>check.learningNote?.trim()).map(([subject,check])=>({subject,text:check.learningNote.trim()})),
@@ -257,11 +265,11 @@ export async function generateDaily(input, env) {
   const adviceSentence = /(?:建议[：:]?|下次(?:可以|先|不妨)|接下来可以)[^。！？\n]+[。！？]?/u;
   for (const [attemptIndex, model] of attempts.entries()) {
     if (remaining() < 1500) break;
-    const systemPrompt =
+    const systemPrompt = evidence ? groundedPrompt :
       [DAILY_PROMPT, NATURAL_WRITING, WECHAT_PATTERNS, ADVICE_WRITING, SUBJECT_CONTEXT_RULES, DAILY_TASKS[context.operation], layout, issue && (context.operation === "generate" ? correctionPrompt : "上次改写未通过事实检查。仍以原draft为底稿，只修正未通过的部分，不用模板替换人工修改。"), retryGuidance[issue]]
         .filter(Boolean)
         .join("\n");
-    const input = {
+    const input = evidence ? {operation:context.operation,style:context.style,length:context.length, facts:evidence.facts, actions:evidence.actions, ...(issue ? {retry:"核对每行的ID与可用编号"} : {})} : {
       ...modelInput,
       ...(issue ? {missingFacts} : {}),
       ...(issue && context.operation === "generate" ? {referenceDraft: renderReference({...context, record:{...context.record,improvements:[]}})} : {}),
@@ -278,6 +286,7 @@ export async function generateDaily(input, env) {
         body: JSON.stringify({
           model,
           ...(model.startsWith("qwen-") ? { enable_thinking: false } : {}),
+          ...(evidence ? {response_format:{type:"json_object"}} : {}),
           temperature: 0.3,
           max_tokens: 900,
           messages: [
@@ -299,6 +308,13 @@ export async function generateDaily(input, env) {
       let text = result?.choices?.[0]?.message?.content;
       if (typeof text !== "string" || !text.trim() || text.length > 5000)
         continue;
+      if (evidence) {
+        try {
+          const parentCopy = evidence.render(JSON.parse(text));
+          if (!parentCopy.trim()) return templateFallback(context);
+          return {status:200, body:{text:parentCopy, model, source:"ai"}};
+        } catch { issue = "unsupported_evidence"; continue; }
+      }
       text = formatParentText(normalizeSubjectHeadings(text), context.emoji);
       if (retainedAdvice && !adviceSentence.test(text)) text = text.trim() + "\n\n" + retainedAdvice;
       issue = dailyFeedbackIssue(text, context.name, context.record);

@@ -1,4 +1,4 @@
-import { effectiveObservation, subjectStatusText } from "./subject-record.ts";
+import { effectiveObservation, independentActivity, isSubjectRecord, subjectStatusText } from "./subject-record.ts";
 import { formatParentText } from "./text-format.ts";
 import { chooseAdvice } from "./advice-variants.ts";
 import type { Feedback, Style } from "./domain";
@@ -152,6 +152,8 @@ export function createFeedback(
   emoji: boolean,
   variant = 0,
   length: "简短" | "详细" = "详细",
+  includeAction = true,
+  dailyLayout = false,
 ) {
   const r = effectiveObservation(f.record),
     v = ((variant % 3) + 3) % 3,
@@ -187,7 +189,7 @@ export function createFeedback(
     一般: "已查看的作业质量一般",
     需订正: "已查看的作业中还有内容需要订正",
   };
-  const core = professional
+  const core = professional && !dailyLayout && !Object.values(r.subjectChecks || {}).some(isSubjectRecord)
     ? [
         r.homework !== "未核实" ? `作业：${r.homework}` : "",
         r.quality !== "未记录" ? `质量：${r.quality}` : "",
@@ -206,7 +208,7 @@ export function createFeedback(
         handwriting[r.handwriting || ""] || "",
         discipline[r.discipline || ""] || "",
       ];
-  if (style === "温和鼓励") {
+  if (style === "温和鼓励" && !dailyLayout && !Object.values(r.subjectChecks || {}).some(isSubjectRecord)) {
     const gentleHomework: Record<string, string> = {
       全部完成: "作业已经全部完成，这一点值得肯定",
       基本完成: "作业已经基本完成，余下部分可以接着安排",
@@ -254,11 +256,19 @@ export function createFeedback(
       ? `${s.name}作业${checked}${corrected ? "，" + corrected : ""}`
       : numeric ? numeric + (corrected ? "，" + corrected : "")
       : corrected ? `${s.name}作业${corrected}` : "");
-    const observations = [...(details[s.id] || []).map((item) => sentences[item] || item), parentNote(check?.learningNote || "")].filter(Boolean);
+    const subjectTags = independentActivity(check?.homeworkStatus) ? [] : details[s.id] || [];
+    const observations = [...subjectTags.map((item) => sentences[item] || item), parentNote(check?.learningNote || "")].filter(Boolean);
     if (!status && !observations.length) return [];
-    const icon = { chinese: "📖", math: "🔢", english: "🔤" }[s.id];
-    const extra = observations.map((value) => status && value.startsWith(s.name) ? value.slice(s.name.length) : value);
-    return [`${icon} ${status ? join([status, ...extra]) : `${s.name}：${join(observations.map((value) => value.startsWith(s.name) ? value.slice(s.name.length) : value))}`}`];
+    const extra = observations.map(value => value.startsWith(s.name) ? value.slice(s.name.length) : value);
+    if (isSubjectRecord(check)) {
+      const note = parentNote(check?.learningNote || "");
+      const labels = subjectTags.map(item => sentences[item] || item)
+        .map(value => value.startsWith(s.name) ? value.slice(s.name.length) : value);
+      const headline = [status, ...labels.filter(label => !note.includes(label))].filter(Boolean).join("，");
+      const line = [headline && punctuate(headline), note && punctuate(note)].filter(Boolean).join("");
+      return [!status ? s.name + "：" + line : line];
+    }
+    return [status ? join([status, ...extra]) : s.name + "：" + join(extra)];
   });
   const observed = [
     ...(r.attitudes || []),
@@ -271,6 +281,16 @@ export function createFeedback(
   );
   const family = details.family || [];
   const event = parentNote(r.event);
+  if (dailyLayout || Object.values(r.subjectChecks || {}).some(isSubjectRecord)) {
+    const next = includeAction ? dailyActions(r, variant)[0] : "";
+    const common = [...new Set([event, ...core, ...observed].filter(Boolean))]
+      .map(punctuate).join("");
+    const urgent = /明天|明早|带回|带来|待补交/.test(event);
+    const blocks = urgent ? [common, subjectLines.join("\n")] : [subjectLines.join("\n"), common];
+    if (!blocks.some(Boolean) && !next && includeAction) return name + "家长您好！";
+    return formatParentText([...blocks, next && punctuate(next)]
+      .filter(Boolean).join("\n\n"), emoji);
+  }
   if (length === "简短") {
     // 保留全部已记录事实和待办，通过去掉套话、压缩结构缩短，不截断事实。
     return formatParentText(
@@ -337,4 +357,25 @@ export function compactFeedback(text: string) {
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+export function dailyActions(r: Partial<Feedback["record"]>, rotation = 0, avoid = ""): string[] {
+  const family = r.details?.family?.[0];
+  if (family) return ["在家可以" + family];
+  const labels = [...(r.improvements || [])];
+  const concrete: string[] = [];
+  for (const subject of subjects) {
+    const check = r.subjectChecks?.[subject.id];
+    const tags = independentActivity(check?.homeworkStatus) ? [] : r.details?.[subject.id] || [];
+    const observed = [check?.learningNote, ...tags].filter(Boolean).join("。");
+    if (/漏(?:写|标|填).*单位/.test(observed)) concrete.push("下次写完答案，可以对着题目核对一遍单位");
+    if (/漏(?:答|写).*问|最后一问漏读/.test(observed)) concrete.push("下次可以先圈出题目里的每一问，答完一问就核对一问");
+    if (/找.{0,4}依据/.test(observed) && /引导|还需|没找到/.test(observed)) concrete.push("下次读完问题，可以先在原文里找一句支持答案的话");
+    const patterns: [RegExp, string][] = [
+      [/漏答|漏看.*问|漏读.*要求|漏.*条件|需要先读清/, "审题习惯"],
+      [/计算仍有错漏/, "计算准确"], [/朗读容易漏字/, "朗读习惯"], [/背诵仍需练习/, "背诵巩固"],
+    ];
+    for (const [pattern, label] of patterns) if (pattern.test(observed)) labels.push(label);
+  }
+  return [...concrete, ...new Set(labels)].map(label => concrete.includes(label) ? label : "下次可以" + chooseAdvice(label, rotation, avoid));
 }

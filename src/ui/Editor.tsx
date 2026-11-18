@@ -1,3 +1,4 @@
+import { parentReviewNotes } from "../subject-record";
 import { recentFeedbackSources } from "../recent-context";
 import { SubjectCards } from "./SubjectCards";
 import { formatParentText } from "../text-format";
@@ -169,6 +170,7 @@ export function Editor({
         data.settings.emoji,
         current.generationCount || 0,
         length,
+        true,
       );
       if (
         put({
@@ -253,6 +255,7 @@ export function Editor({
         data.settings.emoji,
         current.generationCount || 0,
         length,
+        true,
       );
       const usedTemplate = fallback || !aiText;
       const text = usedTemplate ? (fallback && aiText ? aiText : localText) : aiText;
@@ -383,8 +386,8 @@ export function Editor({
         return;
       }
       if (result.fallback) {
-        setBanner(keptTextMessage);
-        notify(keptTextMessage);
+        setBanner(result.reviewNote || keptTextMessage);
+        notify(result.reviewNote || keptTextMessage);
         return;
       }
       if (put({ ...readyDraft(latest.current, result.text), draftSource: "ai" }))
@@ -677,8 +680,9 @@ export function Editor({
               </p>
               <div className="draft-actions primary-tools">
                 <button className="ai-polish-action" onClick={() => void polish()} disabled={busy || !f.text.trim()}><Sparkles size={15} />{busy ? "处理中…" : "AI 润色"}</button>
-                <span className="muted">{data.settings.emoji ? "表情最多2个" : "表情已关闭"}</span>
+                <span className="muted">{data.settings.emoji ? "文末最多1个表情" : "表情已关闭"}</span>
               </div></div>
+              {parentReviewNotes(f.record).map(note => <p className="muted" key={note}>{note}</p>)}
               <textarea
                 className="feedback-text"
                 aria-label="反馈文案"

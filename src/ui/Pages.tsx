@@ -701,7 +701,7 @@ export function SettingsPage() {
           </select>
         </label>
         <label>
-          <span>反馈表情（最多2个）</span>
+          <span>每日反馈文末表情（最多1个）</span>
           <input
             className="switch"
             aria-label="少量表情"
