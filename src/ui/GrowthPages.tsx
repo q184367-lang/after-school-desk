@@ -2,6 +2,11 @@ import { confirmLeave, useLeaveGuard } from "../leave-guard";
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, LockKeyhole, Copy } from "lucide-react";
 import { useWorkbench } from "../store";
+import {
+  checkSiteSession,
+  SiteSessionExpired,
+  siteSignInPath,
+} from "../site-session";
 import { useGrowth } from "./GrowthContext";
 import { scoreDimensions, scoreStats } from "../growth";
 import {
@@ -351,7 +356,7 @@ export function WeeklyPage() {
     ),
     [draft, setDraft] = useState<Draft | null>(initialCache?.draft ?? null),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
+    [error, setError] = useState<string | SiteSessionExpired>(""),
     [reviewed, setReviewed] = useState(false),
     [method, setMethod] = useState<"tryAI" | "rules">("tryAI");
   const range = weekRange(when),
@@ -427,11 +432,12 @@ export function WeeklyPage() {
     try {
       let generated = "",
         used: "ai" | "rules" = "rules",
-        fallback = "";
+        fallback: string | SiteSessionExpired = "";
       if (method === "tryAI") {
         try {
             const response = await fetch(session ? "/api/weekly" : "/api/site-weekly", {
               method: "POST",
+              redirect: "manual",
               headers: {
                 "Content-Type": "application/json",
                 ...(session ? { Authorization: `Bearer ${session.token}` } : {}),
@@ -447,14 +453,17 @@ export function WeeklyPage() {
               }),
               signal: AbortSignal.timeout(18000),
             });
+            if (!session) checkSiteSession(response);
             if (!response.ok) throw Error("AI不可用");
             const body = await response.json();
             if (typeof body.text !== "string" || !parentSafe(body.text))
               throw Error("输出无效");
             generated = body.text;
             used = "ai";
-          } catch {
-            fallback = "AI请求失败，已使用规则模板（非AI），已保存版本保持不变";
+          } catch (error) {
+            fallback = error instanceof SiteSessionExpired
+              ? error
+              : "AI请求失败，已使用规则模板（非AI），已保存版本保持不变";
           }
       }
       if (!generated)
@@ -711,7 +720,14 @@ export function WeeklyPage() {
             原始日反馈已修改，当前周反馈可能过期。已保存版本未被覆盖。
           </p>
         )}
-        {error && (
+        {error instanceof SiteSessionExpired ? (
+          <div className="ai-error" role="alert">
+            <span>工作台登录状态已失效，本次用规则模板生成。</span>
+            <a href={siteSignInPath} target="_top">
+              重新登录工作台
+            </a>
+          </div>
+        ) : error && (
           <p className="inline-error" role="alert">
             {error}
           </p>

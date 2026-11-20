@@ -3,6 +3,11 @@ import { recentFeedbackSources } from "../recent-context";
 import { SubjectCards } from "./SubjectCards";
 import { formatParentText } from "../text-format";
 import { AI_CONFIG_PROBLEM, CLIENT_AI_TIMEOUT_MS, requestDailyAI } from "../ai-client";
+import {
+  isLocalWorkbench,
+  SiteSessionExpired,
+  siteSignInPath,
+} from "../site-session";
 import { askConfirm } from "../confirm";
 import { getScoreSession } from "../score-session";
 import { confirmLeave } from "../leave-guard";
@@ -78,7 +83,7 @@ export function Editor({
     [length, setLength] = useState(data.settings.length || "简短"),
     [busy, setBusy] = useState(false),
     [token, setToken] = useState(""),
-    [aiError, setAiError] = useState(""),
+    [aiError, setAiError] = useState<Error | null>(null),
     [banner, setBanner] = useState(""),
     [lastAiAction, setLastAiAction] = useState<"generate" | "polish" | "restyle">(
       "generate",
@@ -201,10 +206,10 @@ export function Editor({
     const snapshot = signature(source);
     const timeout = setTimeout(() => controller.abort(), CLIENT_AI_TIMEOUT_MS);
     setBusy(true);
-    setAiError("");
+    setAiError(null);
     setBanner("");
     setLastAiAction("generate");
-    let failureReason = "";
+    let failure: Error | null = null;
     let aiText = "";
     let model = "";
     let fallback = false;
@@ -228,8 +233,7 @@ export function Editor({
       fallback = !!result.fallback;
       authProblem = result.reason === "MODEL_AUTH_ERROR";
     } catch (error) {
-      failureReason =
-        error instanceof Error ? error.message : "AI 服务暂不可用";
+      failure = error instanceof Error ? error : Error("AI 服务暂不可用");
     } finally {
       clearTimeout(timeout);
     }
@@ -241,9 +245,12 @@ export function Editor({
     }
     const current = latest.current;
     if ((fallback || !aiText) && current.text.trim()) {
+      if (failure instanceof SiteSessionExpired) {
+        setAiError(failure);
+        return;
+      }
       const message = authProblem ? AI_CONFIG_PROBLEM : keptTextMessage;
       setBanner(message);
-      setAiError("");
       notify(message);
       return;
     }
@@ -259,7 +266,7 @@ export function Editor({
       );
       const usedTemplate = fallback || !aiText;
       const text = usedTemplate ? (fallback && aiText ? aiText : localText) : aiText;
-      if (failureReason) setAiError(failureReason);
+      if (failure) setAiError(failure);
       if (
         put({
           ...readyDraft(current, text),
@@ -353,7 +360,7 @@ export function Editor({
     if (!(await confirmScores())) return;
     if (!(await confirmHandEdit(latest.current))) return;
     const source = latest.current;
-    setAiError("");
+    setAiError(null);
     setBanner("");
     setLastAiAction(operation);
     request.current?.abort();
@@ -396,9 +403,9 @@ export function Editor({
         );
     } catch (error) {
       if (request.current === controller) {
-        const reason = error instanceof Error ? error.message : "AI 暂不可用";
-        setAiError(reason);
-        notify(`${reason}；已保留原文，基础反馈仍可使用`);
+        const failure = error instanceof Error ? error : Error("AI 暂不可用");
+        setAiError(failure);
+        notify(`${failure.message}。已保留原文，基础反馈仍可使用`);
       }
     } finally {
       clearTimeout(timer);
@@ -408,26 +415,30 @@ export function Editor({
       flight.current = false;
     }
   };
+  const needsSignIn = aiError instanceof SiteSessionExpired;
+  const recoveryNote =
+    lastAiAction !== "generate" || (needsSignIn && f.text && !stale)
+      ? "现有文案可继续编辑。"
+      : "当前可使用本地模板。";
   return (
     <div className="editor-page">
       {(banner || aiError) && (
         <div className="ai-error" role="alert">
-          <span>
-            {banner ||
-              `${aiError}。${
-                lastAiAction !== "generate"
-                  ? "原文已保留。"
-                  : "当前可使用本地模板。"
-              }`}
-          </span>
-          <button
-            disabled={busy || locked || readOnly}
-            onClick={() =>
-              lastAiAction !== "generate" ? polish(lastAiAction) : generateAI()
-            }
-          >
-            重试 AI {lastAiAction === "restyle" ? "调整语气" : lastAiAction === "polish" ? "润色" : "生成"}
-          </button>
+          <span>{banner || (aiError && `${aiError.message}。${recoveryNote}`)}</span>
+          {needsSignIn ? (
+            <a href={siteSignInPath} target="_top">
+              重新登录工作台
+            </a>
+          ) : (
+            <button
+              disabled={busy || locked || readOnly}
+              onClick={() =>
+                lastAiAction !== "generate" ? polish(lastAiAction) : generateAI()
+              }
+            >
+              重试 AI {lastAiAction === "restyle" ? "调整语气" : lastAiAction === "polish" ? "润色" : "生成"}
+            </button>
+          )}
         </div>
       )}
       <div className="editor-identity">
@@ -738,8 +749,7 @@ export function Editor({
                   调整文案
                   <ChevronDown size={16} />
                 </summary>
-                {(location.hostname === "127.0.0.1" ||
-                  location.hostname === "localhost") && (
+                {isLocalWorkbench() && (
                   <details>
                     <summary>本地服务连接设置</summary>
                     <label className="form-label">

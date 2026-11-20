@@ -2125,7 +2125,7 @@ main {
 }
 
 .ai-error { display:flex; flex-wrap:wrap; gap:12px; align-items:center; background: var(--surface-subtle); color:#9a3412; border:1px solid #fed7aa; border-radius:12px; padding:14px; margin-bottom:16px; font-size:14px; line-height:1.6; }
-.ai-error button { min-height:44px; padding:8px 12px; border:1px solid currentColor; border-radius:8px; font-weight:600; }
+.ai-error button, .ai-error a { min-height:44px; padding:8px 12px; border:1px solid currentColor; border-radius:8px; font-weight:600; }
 
 .import-panel { padding:20px; margin-top:16px; }
 .import-panel p { line-height:1.7; margin:12px 0; font-size:14px; }

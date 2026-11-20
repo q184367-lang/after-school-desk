@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { blank, initial, key, type Data, type Feedback, type Observation } from "../src/domain";
 import { WorkbenchContext, type Stage } from "../src/store";
 import { Editor } from "../src/ui/Editor";
+import { SiteSessionExpired } from "../src/site-session";
 import { ConfirmHost } from "../src/ui/ConfirmDialog";
 import { GrowthProvider } from "../src/ui/GrowthContext";
 
@@ -464,4 +465,21 @@ it('作业状态与明确补充文字冲突时提示核对，不自动清除原�
  renderEditor('', 'record', {subjectChecks:{chinese:{homeworkStatus:'已完成',learningNote:'语文作业未完成'}}});
  expect(document.querySelector('.subject-conflict')?.textContent).toContain('核对');
  expect((document.querySelector('[aria-label="语文具体学习情况"]') as HTMLTextAreaElement).value).toBe('语文作业未完成');
+});
+
+it("已有草稿时，站点会话失效仍然显示重新登录入口并保留草稿", async () => {
+  requestDailyAI.mockRejectedValue(new SiteSessionExpired());
+  renderEditor("原来的反馈", "record");
+  await act(async () => {
+    button("AI 生成反馈")!.click();
+  });
+  const alert = host.querySelector('[role="alert"]');
+  const signIn = alert?.querySelector("a");
+  expect(signIn?.textContent?.trim()).toBe("重新登录工作台");
+  expect(signIn?.getAttribute("href")).toBe("/signin-with-chatgpt?return_to=%2F");
+  expect(signIn?.target).toBe("_top");
+  await act(async () => {
+    button("复制与发送")!.click();
+  });
+  expect(area().value).toBe("原来的反馈");
 });

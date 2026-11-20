@@ -85,7 +85,7 @@ test("自动连接失败或访问口令错误时给出具体提示并保留原�
     }),
   );
   await page.getByRole("button", { name: "AI 润色", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("登录状态已失效");
+  await expect(page.getByRole("alert")).toContainText("本机服务需要验证");
   await page.getByText("本地服务连接设置", { exact: true }).click();
   await page.getByLabel("AI服务访问口令").fill("wrong-token");
   const requested = page.waitForResponse((response) =>

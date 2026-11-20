@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { requestDailyAI } from "../src/ai-client";
+import { SiteSessionExpired } from "../src/site-session";
 afterEach(() => vi.restoreAllMocks());
-it("静态站点和登录页面返回明确提示", async () => {
+it("区分静态站点、登录过期和其他 HTML 响应", async () => {
   const mock = vi
     .spyOn(globalThis, "fetch")
     .mockResolvedValue(new Response("", { status: 405 }));
@@ -11,7 +12,17 @@ it("静态站点和登录页面返回明确提示", async () => {
       headers: { "Content-Type": "text/html" },
     }),
   );
-  await expect(requestDailyAI({})).rejects.toThrow("登录状态");
+  await expect(requestDailyAI({})).rejects.toThrow("未收到有效的 AI 服务响应");
+  mock.mockResolvedValue(new Response("Sign in", { status: 401 }));
+  await expect(requestDailyAI({})).rejects.toBeInstanceOf(SiteSessionExpired);
+  await expect(requestDailyAI({}, undefined, "local-token")).rejects.toThrow("访问口令");
+  const redirect = new Response(null, { status: 302 });
+  Object.defineProperty(redirect, "type", { value: "opaqueredirect" });
+  mock.mockResolvedValue(redirect);
+  await expect(requestDailyAI({})).rejects.toBeInstanceOf(SiteSessionExpired);
+  expect(mock).toHaveBeenLastCalledWith("/api/polish", expect.objectContaining({ redirect: "manual" }));
+  mock.mockResolvedValue(Response.json({ code: "CROSS_SITE_REQUEST" }, { status: 403 }));
+  await expect(requestDailyAI({})).rejects.toThrow("从晚托工作台页面重新发起");
 });
 it("保留模型错误分类且不回显未知服务端正文", async () => {
   const mock = vi
