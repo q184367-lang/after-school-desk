@@ -1,3 +1,4 @@
+import { forwardToWeChat } from "../wechat-share";
 import { parentReviewNotes } from "../subject-record";
 import { recentFeedbackSources } from "../recent-context";
 import { SubjectCards } from "./SubjectCards";
@@ -20,6 +21,7 @@ import {
   ChevronRight,
   ChevronDown,
   Copy,
+  MessageCircle,
   RotateCcw,
   Sparkles,
   Send,
@@ -351,6 +353,25 @@ export function Editor({
       notify("复制失败，请在文案中手动选择并复制");
     }
   };
+  const shareToWeChat = async () => {
+    if (stale || !f.text.trim()) {
+      notify("请先更新文案后再转发");
+      return;
+    }
+    const result = await forwardToWeChat(f.text);
+    if (result.copied) markCopied(f.studentId, f.date, f.text);
+    if (result.outcome === "shared") {
+      notify("已调起系统分享并复制文案，发给家长后请手动标记已发送");
+    } else if (result.outcome === "cancelled") {
+      notify(result.copied ? "已取消分享，文案已复制到剪贴板" : "已取消分享");
+    } else if (result.outcome === "opened_wechat") {
+      notify("已复制文案并尝试打开微信，请粘贴发送后再回来标记");
+    } else if (result.copied) {
+      notify("已复制文案，请切到微信粘贴发送后再标记");
+    } else {
+      notify("复制失败，请手动选择文案后到微信粘贴");
+    }
+  };
   const polish = async (operation: "polish" | "restyle" = "polish") => {
     if (flight.current) return;
     flight.current = true;
@@ -670,14 +691,24 @@ export function Editor({
             </p>
             {f.text && (
               <div className="desktop-preview-actions">
-                <button
-                  className="secondary wide"
-                  disabled={!f.text.trim() || stale || busy}
-                  onClick={copy}
-                >
-                  <Copy size={16} />
-                  {f.copiedAt ? "再次复制" : "复制反馈"}
-                </button>
+                <div className="desktop-preview-copy-row">
+                  <button
+                    className="secondary wide"
+                    disabled={!f.text.trim() || stale || busy}
+                    onClick={copy}
+                  >
+                    <Copy size={16} />
+                    {f.copiedAt ? "再次复制" : "复制反馈"}
+                  </button>
+                  <button
+                    className="wechat-share-btn wide"
+                    disabled={!f.text.trim() || stale || busy}
+                    onClick={() => void shareToWeChat()}
+                  >
+                    <MessageCircle size={16} />
+                    转发到微信
+                  </button>
+                </div>
                 {!locked ? (
                   <button
                     className="primary wide"
@@ -747,6 +778,15 @@ export function Editor({
                 placeholder="还没有草稿，可返回记录页生成，或直接填写文案。"
                 onChange={(e) => editText(e.target.value)}
               />
+              <button
+                type="button"
+                className="wechat-share-btn wide review-wechat-btn"
+                disabled={!f.text.trim() || stale || busy}
+                onClick={() => void shareToWeChat()}
+              >
+                <MessageCircle size={16} />
+                转发到微信
+              </button>
               <div className="draft-actions primary-tools">
                 <button
                   className="ai-polish-action"
