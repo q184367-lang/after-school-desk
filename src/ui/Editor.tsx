@@ -112,7 +112,12 @@ export function Editor({
   const locked = f.status === "已发送",
     stale = draftIsStale(f),
     roster = data.students.filter((s) => s.active || s.id === student.id),
-    index = roster.findIndex((s) => s.id === student.id);
+    index = roster.findIndex((s) => s.id === student.id),
+    nextPending = roster
+      .slice(index + 1)
+      .find(
+        (s) => data.feedbacks[key(s.id, selection.date)]?.status !== "已发送",
+      );
   const recentSources = recentFeedbackSources(data, f.studentId, f.date);
   const move = (offset: number) => {
     const next = roster[index + offset];
@@ -277,13 +282,15 @@ export function Editor({
         if (window.innerWidth < 1100) setStage("review");
         window.scrollTo(0, 0);
         if (authProblem) setBanner(AI_CONFIG_PROBLEM);
-        notify(
-          authProblem
-            ? AI_CONFIG_PROBLEM
-            : usedTemplate
-              ? templateNotice
-              : `${model === "qwen-plus" ? "千问 Plus（备用）" : "千问 Flash"} 已生成，请核对事实`,
-        );
+        if (authProblem) {
+          notify(AI_CONFIG_PROBLEM);
+        } else if (!usedTemplate) {
+          notify(
+            `${model === "qwen-plus" ? "千问 Plus（备用）" : "千问 Flash"} 已生成，请核对事实`,
+          );
+        } else if (!failure) {
+          notify(templateNotice);
+        }
       }
     } catch (e) {
       notify(String(e));
@@ -317,12 +324,7 @@ export function Editor({
       const sent = confirmFeedbackSent(f);
       if (!put(sent)) return;
       rememberSent(sent);
-      const next = roster
-        .slice(index + 1)
-        .find(
-          (s) => data.feedbacks[key(s.id, selection.date)]?.status !== "已发送",
-        );
-      if (next) open(next.id, selection.date, "record");
+      if (nextPending) open(nextPending.id, selection.date, "record");
       else navigate("today");
       notify("已标记发送，并保存实际发送时间");
     } catch (e) {
@@ -466,7 +468,24 @@ export function Editor({
           </button>
         </div>
       </div>
-      <details className="recent-source-panel"><summary>本次参考记录 · 近期 {recentSources.length} 个教学日</summary><p className="muted">今日事实只用当天记录，历史用于减少重复建议。</p>{recentSources.map(row=><div key={row.id}><button type="button" className="text-button" onClick={()=>open(f.studentId,row.date,"record")}>{row.date} · 查看来源</button><p>{row.content || "文案已过期，仅参考有效观察"}</p></div>)}</details>
+      {recentSources.length > 0 && (
+        <details className="recent-source-panel">
+          <summary>本次参考记录 · 近期 {recentSources.length} 个教学日</summary>
+          <p className="muted">今日事实只用当天记录，历史用于减少重复建议。</p>
+          {recentSources.map((row) => (
+            <div key={row.id}>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => open(f.studentId, row.date, "record")}
+              >
+                {row.date} · 查看来源
+              </button>
+              <p>{row.content || "文案已过期，仅参考有效观察"}</p>
+            </div>
+          ))}
+        </details>
+      )}
       <div className="workflow-bar">
         <div className="steps">
           {(
@@ -505,195 +524,222 @@ export function Editor({
         </div>
       )}
       {stage === "record" && (
-        <>
-          <fieldset
-            disabled={locked || busy || readOnly}
-            className="record-fieldset"
-          >
-            <section className="surface record-form">
-              <SubjectCards record={f.record} onChange={updateRecord} />
-              <div className="observation-input">
-                <label htmlFor="event">综合观察</label>
-                <textarea
-                  id="event"
-                  aria-label="具体事件"
-                  placeholder="若有特别表现，记一件就好。"
-                  value={f.record.event}
-                  onChange={(e) =>
-                    updateRecord({ ...f.record, event: e.target.value })
-                  }
-                />
-              </div>
-              <section className="daily-behaviour">
-                <h2>今日表现</h2>
-                <label className="value-row">
-                  <span>书写</span>
-                  <select
-                    aria-label="书写工整程度"
-                    value={f.record.handwriting || "未记录"}
-                    onChange={(e) =>
-                      updateRecord({ ...f.record, handwriting: e.target.value })
-                    }
-                  >
-                    {handwritingOptions.map((v) => (
-                      <option key={v}>{v}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="value-row">
-                  <span>课堂纪律</span>
-                  <select
-                    aria-label="课堂纪律"
-                    value={f.record.discipline || "未记录"}
-                    onChange={(e) =>
-                      updateRecord({ ...f.record, discipline: e.target.value })
-                    }
-                  >
-                    {disciplineOptions.map((v) => (
-                      <option key={v}>{v}</option>
-                    ))}
-                  </select>
-                </label>
-                <details className="more-notes">
-                  <summary>
-                    更多观察
-                    <ChevronDown size={17} />
-                  </summary>
-                  <div className="additional-fields">
-                    {(
-                      [
-                        {
-                          field: "homework",
-                          label: "整体作业完成情况",
-                          values: [
-                            "全部完成",
-                            "基本完成",
-                            "部分未完成",
-                            "未核实",
-                          ],
-                        },
-                        {
-                          field: "focus",
-                          label: "专注情况",
-                          values: ["专注", "偶尔分心", "多次提醒", "未记录"],
-                        },
-                        {
-                          field: "quality",
-                          label: "整体作业质量",
-                          values: ["较好", "一般", "需订正", "未记录"],
-                        },
-                      ] as const
-                    ).map((group) => (
-                      <label className="value-row" key={group.field}>
-                        <span>{group.label}</span>
-                        <select
-                          aria-label={group.label}
-                          value={f.record[group.field]}
-                          onChange={(e) =>
-                            updateRecord({
-                              ...f.record,
-                              [group.field]: e.target.value,
-                            })
-                          }
-                        >
-                          {group.values.map((v) => (
-                            <option key={v}>{v}</option>
-                          ))}
-                        </select>
-                      </label>
-                    ))}
-                    <QuickNotes
-                      record={f.record}
-                      onChange={updateRecord}
-                      includeSubjects={false}
-                    />
-                  </div>
-                </details>
-              </section>
-            </section>
-          </fieldset>
-          {isAfterSchool(f) && (
-            <ScoreCard studentId={f.studentId} date={f.date} />
-          )}
-          <aside className="desktop-draft-preview surface"><h2>反馈预览</h2><p className="muted">{stale ? "记录已更新，当前文案需重新生成或修改。" : "生成后核对，实际发送后手动标记。"}</p><p className="desktop-preview-text">{f.text || "填写左侧记录后点击AI生成反馈。"}</p>{f.text && <button className="secondary wide" onClick={()=>{if(confirmLeave())setStage("review")}}>编辑与复制反馈</button>}</aside>
-          <p className="editor-caption">
-            依据当天记录生成，并参考近期反馈避免重复建议。
-          </p>
-          <div className="sticky-action">
-            <button
-              className="primary wide"
+        <div className="record-layout">
+          <div className="record-main-col">
+            <fieldset
               disabled={locked || busy || readOnly}
-              onClick={generateAI}
+              className="record-fieldset"
             >
-              {busy ? "AI 正在生成反馈…" : "AI 生成反馈"}
-            </button>
-            <p>点击后立即使用 AI 生成，生成不代表已发送</p>
+              <section className="surface record-form">
+                <SubjectCards record={f.record} onChange={updateRecord} />
+                <div className="observation-input">
+                  <label htmlFor="event">综合观察</label>
+                  <textarea
+                    id="event"
+                    aria-label="具体事件"
+                    placeholder="若有特别表现，记一件就好。"
+                    value={f.record.event}
+                    onChange={(e) =>
+                      updateRecord({ ...f.record, event: e.target.value })
+                    }
+                  />
+                </div>
+                <section className="daily-behaviour">
+                  <h2>今日表现</h2>
+                  <label className="value-row">
+                    <span>书写</span>
+                    <select
+                      aria-label="书写工整程度"
+                      value={f.record.handwriting || "未记录"}
+                      onChange={(e) =>
+                        updateRecord({ ...f.record, handwriting: e.target.value })
+                      }
+                    >
+                      {handwritingOptions.map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="value-row">
+                    <span>课堂纪律</span>
+                    <select
+                      aria-label="课堂纪律"
+                      value={f.record.discipline || "未记录"}
+                      onChange={(e) =>
+                        updateRecord({ ...f.record, discipline: e.target.value })
+                      }
+                    >
+                      {disciplineOptions.map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <details className="more-notes">
+                    <summary>
+                      更多观察
+                      <ChevronDown size={17} />
+                    </summary>
+                    <div className="additional-fields">
+                      {(
+                        [
+                          {
+                            field: "homework",
+                            label: "整体作业完成情况",
+                            values: [
+                              "全部完成",
+                              "基本完成",
+                              "部分未完成",
+                              "未核实",
+                            ],
+                          },
+                          {
+                            field: "focus",
+                            label: "专注情况",
+                            values: ["专注", "偶尔分心", "多次提醒", "未记录"],
+                          },
+                          {
+                            field: "quality",
+                            label: "整体作业质量",
+                            values: ["较好", "一般", "需订正", "未记录"],
+                          },
+                        ] as const
+                      ).map((group) => (
+                        <label className="value-row" key={group.field}>
+                          <span>{group.label}</span>
+                          <select
+                            aria-label={group.label}
+                            value={f.record[group.field]}
+                            onChange={(e) =>
+                              updateRecord({
+                                ...f.record,
+                                [group.field]: e.target.value,
+                              })
+                            }
+                          >
+                            {group.values.map((v) => (
+                              <option key={v}>{v}</option>
+                            ))}
+                          </select>
+                        </label>
+                      ))}
+                      <QuickNotes
+                        record={f.record}
+                        onChange={updateRecord}
+                        includeSubjects={false}
+                      />
+                    </div>
+                  </details>
+                </section>
+              </section>
+            </fieldset>
+            {isAfterSchool(f) && (
+              <ScoreCard studentId={f.studentId} date={f.date} />
+            )}
+            <p className="editor-caption">
+              依据当天记录生成，并参考近期反馈避免重复建议。
+            </p>
+            <div className="sticky-action">
+              <button
+                className="primary wide"
+                disabled={locked || busy || readOnly}
+                onClick={generateAI}
+              >
+                {busy ? "AI 正在生成反馈…" : "AI 生成反馈"}
+              </button>
+              <p>点击后立即使用 AI 生成，生成不代表已发送</p>
+            </div>
           </div>
-        </>
+          <aside className="desktop-draft-preview surface">
+            <div className="preview-heading">
+              <h2>反馈预览</h2>
+              {f.draftSource && (
+                <span className="draft-source-pill">
+                  {f.draftSource === "ai" ? "AI 生成" : "本地模板"}
+                </span>
+              )}
+            </div>
+            <p className="muted">
+              {stale
+                ? "记录已更新，当前文案需重新生成或修改。"
+                : f.copiedAt && !locked
+                  ? "已复制 · 尚未确认发送"
+                  : "生成后核对，实际发送后手动标记。"}
+            </p>
+            <p className={`desktop-preview-text ${!f.text ? "is-empty" : ""}`}>
+              {f.text || "填写左侧记录后点击 AI 生成反馈。"}
+            </p>
+            {f.text && (
+              <div className="desktop-preview-actions">
+                <button
+                  className="secondary wide"
+                  disabled={!f.text.trim() || stale || busy}
+                  onClick={copy}
+                >
+                  <Copy size={16} />
+                  {f.copiedAt ? "再次复制" : "复制反馈"}
+                </button>
+                {!locked ? (
+                  <button
+                    className="primary wide"
+                    disabled={!f.text.trim() || stale || busy || readOnly}
+                    onClick={markAndNext}
+                  >
+                    标记已发送并下一位
+                  </button>
+                ) : (
+                  <button
+                    className="primary wide"
+                    disabled={index >= roster.length - 1}
+                    onClick={() => move(1)}
+                  >
+                    处理下一位学生
+                  </button>
+                )}
+                <button
+                  className="text-button preview-edit-link"
+                  onClick={() => {
+                    if (confirmLeave()) setStage("review");
+                  }}
+                >
+                  编辑与复制反馈
+                </button>
+                {!locked && (
+                  <p className="preview-next-hint">
+                    {nextPending
+                      ? `复制不代表已发送 · 下一位：${nextPending.name}`
+                      : "复制不代表已发送 · 标记后返回今日工作台"}
+                  </p>
+                )}
+              </div>
+            )}
+          </aside>
+        </div>
       )}
       {stage === "review" && (
         <>
           <section className="surface review-panel">
             <div className="section-heading">
-              <h2>{locked ? "发送记录" : "复制与发送"}</h2>
+              <div className="review-title-group">
+                <h2>{locked ? "发送记录" : "复制与发送"}</h2>
+                {f.draftSource && (
+                  <span className="draft-source-pill">
+                    {f.draftSource === "ai" ? "AI 生成" : "本地模板"}
+                  </span>
+                )}
+              </div>
               <span>可直接编辑</span>
             </div>
-            {f.draftSource && (
-              <p className="muted">
-                {f.draftSource === "ai" ? "AI 生成" : "本地模板"}
-              </p>
-            )}
-            {f.draftSource === "template" && (
-              <p className="muted">{templateNotice}</p>
-            )}
             <fieldset disabled={locked || busy || readOnly}>
-              <div className="feedback-controls"><p className="controls-caption">调整文案</p><div className="draft-options">
-                <label>
-                  篇幅
-                  <select
-                    aria-label="篇幅"
-                    value={length}
-                    onChange={(e) =>
-                      setLength(e.target.value as "简短" | "详细")
-                    }
-                  >
-                    <option value="简短">简短反馈</option>
-                    <option value="详细">详细反馈</option>
-                  </select>
-                </label>
-                <label>
-                  语气
-                  <select
-                    aria-label="语气"
-                    value={style}
-                    onChange={(e) => setStyle(e.target.value as Style)}
-                  >
-                    <option value="自然亲切">自然亲切</option>
-                    <option value="温和鼓励">温和鼓励</option>
-                    <option value="简洁专业">简洁专业</option>
-                  </select>
-                </label>
-              </div>
               {stale && (
                 <div className="stale-warning" role="alert">
                   记录已更新，当前草稿可能过期。请更新草稿或人工修改文案，再复制发送。
                 </div>
               )}
-              <button
-                type="button"
-                className="secondary wide"
-                onClick={() => void polish("restyle")}
-              >
-                AI 应用语气与篇幅
-              </button>
-              <p className="muted">
-                选择后点击应用，会更新草稿；改过的文字可以恢复。
-              </p>
-              <div className="draft-actions primary-tools">
-                <button className="ai-polish-action" onClick={() => void polish()} disabled={busy || !f.text.trim()}><Sparkles size={15} />{busy ? "处理中…" : "AI 润色"}</button>
-                <span className="muted">{data.settings.emoji ? "文末最多1个表情" : "表情已关闭"}</span>
-              </div></div>
-              {parentReviewNotes(f.record).map(note => <p className="muted" key={note}>{note}</p>)}
+              {parentReviewNotes(f.record).map((note) => (
+                <p className="muted" key={note}>
+                  {note}
+                </p>
+              ))}
               <textarea
                 className="feedback-text"
                 aria-label="反馈文案"
@@ -701,14 +747,23 @@ export function Editor({
                 placeholder="还没有草稿，可返回记录页生成，或直接填写文案。"
                 onChange={(e) => editText(e.target.value)}
               />
-              <div className="draft-actions">
-
+              <div className="draft-actions primary-tools">
+                <button
+                  className="ai-polish-action"
+                  onClick={() => void polish()}
+                  disabled={busy || !f.text.trim()}
+                >
+                  <Sparkles size={15} />
+                  {busy ? "处理中…" : "AI 润色"}
+                </button>
                 <button onClick={generateTemplate}>
-                  <RotateCcw size={16} />
+                  <RotateCcw size={15} />
                   {stale ? "更新草稿" : "换个说法"}
                 </button>
                 <button
-                  disabled={!f.teacherDraft?.text || f.teacherDraft.text === f.text}
+                  disabled={
+                    !f.teacherDraft?.text || f.teacherDraft.text === f.text
+                  }
                   onClick={() => {
                     try {
                       if (put(restoreTeacherDraft(f)))
@@ -718,10 +773,92 @@ export function Editor({
                     }
                   }}
                 >
-                  <RotateCcw size={16} />
+                  <RotateCcw size={15} />
                   恢复我的改稿
                 </button>
               </div>
+              <details className="review-more">
+                <summary>
+                  调整文案
+                  <ChevronDown size={16} />
+                </summary>
+                <div className="feedback-controls">
+                  <div className="draft-options">
+                    <label>
+                      篇幅
+                      <select
+                        aria-label="篇幅"
+                        value={length}
+                        onChange={(e) =>
+                          setLength(e.target.value as "简短" | "详细")
+                        }
+                      >
+                        <option value="简短">简短反馈</option>
+                        <option value="详细">详细反馈</option>
+                      </select>
+                    </label>
+                    <label>
+                      语气
+                      <select
+                        aria-label="语气"
+                        value={style}
+                        onChange={(e) => setStyle(e.target.value as Style)}
+                      >
+                        <option value="自然亲切">自然亲切</option>
+                        <option value="温和鼓励">温和鼓励</option>
+                        <option value="简洁专业">简洁专业</option>
+                      </select>
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    className="secondary wide"
+                    onClick={() => void polish("restyle")}
+                  >
+                    AI 应用语气与篇幅
+                  </button>
+                  <p className="muted controls-hint">
+                    {data.settings.emoji
+                      ? "文末最多 1 个表情 · 改过的文字可恢复"
+                      : "表情已关闭 · 改过的文字可恢复"}
+                  </p>
+                  <div className="draft-actions">
+                    <button
+                      disabled={stale || !f.text}
+                      onClick={() => editText(compactFeedback(f.text), false)}
+                    >
+                      一键精简
+                    </button>
+                    <button
+                      disabled={stale || !f.text}
+                      onClick={() =>
+                        editText(
+                          formatParentText(f.text, data.settings.emoji),
+                          false,
+                        )
+                      }
+                    >
+                      重新排版
+                    </button>
+                  </div>
+                  {isLocalWorkbench() && (
+                    <details className="local-auth-details">
+                      <summary>本地服务连接设置</summary>
+                      <label className="form-label">
+                        服务访问口令（仅本次会话，非模型密钥）
+                        <input
+                          aria-label="AI服务访问口令"
+                          type="password"
+                          autoComplete="off"
+                          value={token}
+                          onChange={(e) => setToken(e.target.value)}
+                        />
+                        <span className="muted">仅连接本地服务时使用。</span>
+                      </label>
+                    </details>
+                  )}
+                </div>
+              </details>
             </fieldset>
             <details className="original-record">
               <summary>
@@ -732,9 +869,14 @@ export function Editor({
                 <p>{f.record.event || "未补充具体事件"}</p>
                 {subjects.map((s) => (
                   <p key={s.id}>
-                    {s.name}：{f.record.subjectChecks?.[s.id]?.homeworkStatus || "未选择作业状态"}
-                    {f.record.subjectChecks?.[s.id]?.learningNote && `；${f.record.subjectChecks[s.id]!.learningNote}`}
-                    {f.record.details?.[s.id]?.length ? `；${f.record.details[s.id].join("、")}` : ""}
+                    {s.name}：
+                    {f.record.subjectChecks?.[s.id]?.homeworkStatus ||
+                      "未选择作业状态"}
+                    {f.record.subjectChecks?.[s.id]?.learningNote &&
+                      `；${f.record.subjectChecks[s.id]!.learningNote}`}
+                    {f.record.details?.[s.id]?.length
+                      ? `；${f.record.details[s.id].join("、")}`
+                      : ""}
                   </p>
                 ))}
                 <p>
@@ -743,49 +885,6 @@ export function Editor({
                 </p>
               </div>
             </details>
-            <fieldset disabled={locked || busy || readOnly}>
-              <details className="review-more" open>
-                <summary>
-                  调整文案
-                  <ChevronDown size={16} />
-                </summary>
-                {isLocalWorkbench() && (
-                  <details>
-                    <summary>本地服务连接设置</summary>
-                    <label className="form-label">
-                      服务访问口令（仅本次会话，非模型密钥）
-                      <input
-                        aria-label="AI服务访问口令"
-                        type="password"
-                        autoComplete="off"
-                        value={token}
-                        onChange={(e) => setToken(e.target.value)}
-                      />
-                      <span className="muted">仅连接本地服务时使用。</span>
-                    </label>
-                  </details>
-                )}
-                <div className="draft-actions">
-                  <button
-                    disabled={stale || !f.text}
-                    onClick={() => editText(compactFeedback(f.text), false)}
-                  >
-                    一键精简
-                  </button>
-                  <button
-                    disabled={stale || !f.text}
-                    onClick={() =>
-                      editText(
-                        formatParentText(f.text, data.settings.emoji),
-                        false,
-                      )
-                    }
-                  >
-                    重新排版
-                  </button>
-                </div>
-              </details>
-            </fieldset>
           </section>
           {locked ? (
             <div className="metadata-row">
@@ -825,7 +924,11 @@ export function Editor({
                 处理下一位学生
               </button>
             )}
-            <p>复制不代表已发送，请发给家长后再标记。</p>
+            <p>
+              {!locked && nextPending
+                ? `复制不代表已发送 · 下一位：${nextPending.name}`
+                : "复制不代表已发送，请发给家长后再标记。"}
+            </p>
           </div>
         </>
       )}

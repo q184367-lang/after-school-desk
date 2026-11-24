@@ -1362,10 +1362,10 @@ main {
     max-width: 280px;
   }
   .editing .toast {
-    bottom: 100px;
+    bottom: calc(122px + env(safe-area-inset-bottom));
   }
   .editing main {
-    padding-bottom: 25px;
+    padding-bottom: 148px;
   }
   .editor-page {
     margin-top: 10px;
@@ -1744,7 +1744,10 @@ main {
   font-size: 13px;
 }
 .editing main:has(.send-actions) {
-  padding-bottom: 140px;
+  padding-bottom: 164px;
+}
+.editing .toast {
+  bottom: 126px;
 }
 @media (max-width: 800px) {
   .global-send-undo {
@@ -2238,13 +2241,29 @@ body { background:var(--page); color:var(--text); }
 .feedback-controls .draft-options label { display:grid; grid-template-columns:85px minmax(0,1fr); width:100%; border-left:0; border-bottom:1px solid var(--line); padding:10px 0; white-space:normal; color:var(--text); }
 .feedback-controls .draft-options select { width:100%; min-width:0; font-size:15px; min-height:46px; padding:8px; color:var(--text); background:var(--surface); border:1px solid var(--line); border-radius:8px; }
 .desktop-draft-preview { display:none; }
+.record-main-col { min-width:0; }
+.review-title-group, .preview-heading { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.draft-source-pill { display:inline-flex; align-items:center; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:500; background:var(--surface-subtle); color:var(--secondary); border:1px solid var(--line); }
+.review-panel .primary-tools { display:flex; flex-wrap:wrap; gap:8px 14px; margin:12px 0 4px; padding-bottom:12px; border-bottom:1px solid var(--line); }
+.review-panel .primary-tools button { min-height:40px; padding:6px 10px; border-radius:8px; font-size:13px; }
+.review-panel .feedback-text { margin-top:4px; min-height:190px; font-size:15px; line-height:1.85; border-radius:12px; transition:border-color .15s ease, box-shadow .15s ease; }
+.review-panel .feedback-text:focus { outline:none; border-color:var(--blue); box-shadow:0 0 0 3px color-mix(in srgb, var(--blue) 14%, transparent); }
+.review-more .feedback-controls { margin:10px 0 6px; }
+.review-more .controls-hint { margin:8px 0 12px; font-size:12px; }
+.local-auth-details { margin-top:12px; padding-top:10px; border-top:1px solid var(--line); font-size:13px; }
+.local-auth-details > summary { cursor:pointer; color:var(--secondary); min-height:36px; display:flex; align-items:center; }
 .record-form .observation-input { margin-top:24px; }
 @media(min-width:1100px) {
- .editor-page:has(.subject-records) { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:18px; max-width:1120px; }
- .editor-page:has(.subject-records) > .editor-identity, .editor-page:has(.subject-records) > .workflow-bar, .editor-page:has(.subject-records) > .recent-source-panel, .editor-page:has(.subject-records) > .ai-error { grid-column:1/-1; }
- .editor-page:has(.subject-records) > .record-fieldset, .editor-page:has(.subject-records) > .score-module, .editor-page:has(.subject-records) > .editor-caption, .editor-page:has(.subject-records) > .sticky-action { grid-column:1; min-width:0; }
- .editor-page:has(.subject-records) .desktop-draft-preview { display:block; grid-column:2; grid-row:4/span 3; align-self:start; position:sticky; top:100px; padding:24px; }
- .desktop-preview-text { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.9; margin:20px 0; }
+ .editor-page:has(.record-layout) { max-width:1120px; }
+ .record-layout { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:20px; align-items:start; }
+ .desktop-draft-preview { display:flex; flex-direction:column; gap:12px; position:sticky; top:84px; padding:22px; border:1px solid var(--line); }
+ .desktop-draft-preview h2 { font-size:17px; margin:0; }
+ .desktop-preview-text { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.85; font-size:14.5px; margin:4px 0; padding:14px 16px; border-radius:12px; background:var(--surface-subtle); border:1px solid var(--line); }
+ .desktop-preview-text.is-empty { color:var(--secondary); }
+ .desktop-preview-actions { display:flex; flex-direction:column; gap:8px; margin-top:4px; }
+ .desktop-preview-actions .wide { margin:0; min-height:44px; font-size:14px; }
+ .preview-edit-link { align-self:center; min-height:36px; font-size:13px; color:var(--secondary); }
+ .preview-next-hint { margin:0; text-align:center; font-size:12px; color:var(--secondary); }
 }
 @media(max-width:600px) {
  .subject-record-card { padding:16px; }

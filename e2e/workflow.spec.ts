@@ -86,6 +86,7 @@ test("自动连接失败或访问口令错误时给出具体提示并保留原�
   );
   await page.getByRole("button", { name: "AI 润色", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("本机服务需要验证");
+  await page.locator(".review-more > summary").click();
   await page.getByText("本地服务连接设置", { exact: true }).click();
   await page.getByLabel("AI服务访问口令").fill("wrong-token");
   const requested = page.waitForResponse((response) =>
@@ -301,6 +302,7 @@ test("AI失败保留原文、保存失败不会进入复制页", async ({ page }
   await generate(page);
   const text = await page.getByLabel("反馈文案").inputValue();
   await page.locator(".original-record>summary").click();
+  await page.locator(".review-more > summary").click();
   await expect(page.locator(".review-more")).toHaveAttribute("open", "");
   await page.getByText("本地服务连接设置", { exact: true }).click();
   await page.getByLabel("AI服务访问口令").fill("测试口令");
@@ -394,6 +396,7 @@ test("延迟复制不能撤销已发送状态，自动排版不能解除过期�
     .getByRole("button", { name: "复制与发送", exact: true })
     .click();
   await page.locator(".original-record>summary").click();
+  await page.locator(".review-more > summary").click();
   await expect(page.locator(".review-more")).toHaveAttribute("open", "");
   await expect(
     page.getByRole("button", { name: "重新排版", exact: true }),

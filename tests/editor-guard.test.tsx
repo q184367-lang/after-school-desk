@@ -411,15 +411,36 @@ it("调整语气失败或降级时保留当前人工文案", async () => {
   expect(area().value).toBe("老师保留的具体原文");
   expect(requestDailyAI.mock.calls.at(-1)?.[0].operation).toBe("restyle");
 });
-it('语气、篇幅、应用和润色在同一操作区，历史原文不被排版自动改写',()=>{
+it('文案框位于调整工具之前且默认折叠调整面板，历史原文不被排版自动改写',()=>{
  renderEditor('原文📖 保留人工格式');
- const controls=document.querySelector('.feedback-controls')!;
+ const panel=document.querySelector('.review-panel')!;
+ const textarea=area();
+ const more=panel.querySelector('.review-more') as HTMLDetailsElement;
+ const controls=panel.querySelector('.feedback-controls')!;
+ expect(textarea.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ expect(more.open).toBe(false);
+ expect(panel.querySelector('.primary-tools')?.textContent).toContain('AI 润色');
  expect(controls.querySelector('[aria-label="语气"]')).not.toBeNull();
  expect(controls.querySelector('[aria-label="篇幅"]')).not.toBeNull();
  expect(controls.textContent).toContain('AI 应用语气与篇幅');
- expect(controls.textContent).toContain('AI 润色');
  expect(controls.textContent).toContain('表情已关闭');
- expect(area().value).toBe('原文📖 保留人工格式');
+ expect(document.querySelector('.recent-source-panel')).toBeNull();
+ expect(textarea.value).toBe('原文📖 保留人工格式');
+});
+it('桌面预览卡片直接提供复制与标记按钮，且遵守过期草稿限制',async()=>{
+ renderEditor('已生成的桌面预览文案', 'record');
+ const preview=document.querySelector('.desktop-draft-preview')!;
+ const previewCopy=Array.from(preview.querySelectorAll('button')).find(b=>b.textContent?.includes('复制反馈')) as HTMLButtonElement;
+ const previewSend=Array.from(preview.querySelectorAll('button')).find(b=>b.textContent?.includes('标记已发送并下一位')) as HTMLButtonElement;
+ expect(previewCopy.disabled).toBe(false);
+ expect(previewSend.disabled).toBe(false);
+ // Modify record so draft becomes stale
+ const note=document.querySelector('[aria-label="数学具体学习情况"]') as HTMLTextAreaElement;
+ await act(async()=>{const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!;setter.call(note,'补记第5题订正');note.dispatchEvent(new Event('input',{bubbles:true}));note.dispatchEvent(new Event('change',{bubbles:true}));});
+ const previewCopyAfter=Array.from(document.querySelectorAll('.desktop-draft-preview button')).find(b=>b.textContent?.includes('复制反馈')) as HTMLButtonElement;
+ const previewSendAfter=Array.from(document.querySelectorAll('.desktop-draft-preview button')).find(b=>b.textContent?.includes('标记已发送并下一位')) as HTMLButtonElement;
+ expect(previewCopyAfter.disabled).toBe(true);
+ expect(previewSendAfter.disabled).toBe(true);
 });
 it('三科学科录入独立保存状态与具体情况，不再出现检查订正表格',async()=>{
  renderEditor('', 'record');
