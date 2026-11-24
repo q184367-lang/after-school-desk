@@ -145,6 +145,23 @@ const punctuate = (value: string) =>
   /[。！？!?]$/.test(value.trim()) ? value.trim() : `${value.trim()}。`;
 const join = (values: string[]) =>
   values.filter(Boolean).map(punctuate).join("");
+const SUBJECT_TOPIC_RE =
+  /^(?:朗读|单词|计算|应用题|列式|审题|单位|背诵|生字|阅读|课文|发音|作业|第|口算|听写|作文)/;
+export function callName(name: string) {
+  const trimmed = name.trim();
+  return /^[\u4e00-\u9fa5]{3}$/.test(trimmed) ? trimmed.slice(1) : trimmed;
+}
+function attachSubject(subject: string, text: string) {
+  if (!text || text.startsWith(subject)) return text;
+  return SUBJECT_TOPIC_RE.test(text) ? subject + text : `${subject}：${text}`;
+}
+function formatAdviceAction(phrase: string) {
+  const formatted = phrase.replace(
+    /^(动笔前|开始前|写完一行后|写完后?|完成后|答完后|算完后|做完后|朗读时|读完一段后|背完后|订正后|离开前|收书包时|结束学习后|书写间隙|开始书写前|开始任务前|需要交流时|遇到难题|遇到问题)/,
+    "下次$1，可以",
+  );
+  return formatted !== phrase ? formatted : "下次可以" + phrase;
+}
 export function createFeedback(
   name: string,
   f: Feedback,
@@ -274,17 +291,14 @@ export function createFeedback(
         // Keep notes attributed to the observed subject after combining statuses.
         if (!detail && !note) return [];
         if (detail) {
-          // Keep an explicit subject when several observations share a sentence.
-          const wording = /^(朗读|单词)/.test(detail) ? s.name + detail
-            : s.name + "方面，" + detail;
-          completedDetails.push(wording);
+          completedDetails.push(attachSubject(s.name, detail));
         }
-        if (note) completedDetails.push(note.startsWith(s.name) ? note : s.name + "方面，" + note);
+        if (note) completedDetails.push(attachSubject(s.name, note));
         return [];
       }
       const headline = [status, detail].filter(Boolean).join("，");
       const line = [headline && punctuate(headline), note && punctuate(note)].filter(Boolean).join("");
-      return [!status ? s.name + "方面，" + line : line];
+      return [!status ? attachSubject(s.name, line) : line];
     }
     return [status ? join([status, ...extra]) : s.name + "：" + join(extra)];
   });
@@ -300,6 +314,7 @@ export function createFeedback(
   const family = details.family || [];
   const event = parentNote(r.event);
   if (parentMessage) {
+    const shortName = callName(name);
     const next = includeAction ? dailyActions(r, variant)[0] : "";
     const completed = groupFinished
       ? finished.map(subject => subject.name).join(finished.length === 2 ? "和" : "、") + "作业都完成了。"
@@ -315,15 +330,23 @@ export function createFeedback(
       .filter(value => !event.includes(value)).join("，");
     const classroom = common.replace("书写工整清晰", "写字工整清楚")
       .replace("课堂上能够遵守纪律", "上课时遵守纪律");
-    const observations = [event && punctuate(event), classroom && punctuate(classroom)].filter(Boolean).join("");
+    const eventText =
+      event &&
+      event.startsWith("今天") &&
+      !event.includes(name) &&
+      !event.includes(shortName) &&
+      !event.includes("孩子")
+        ? shortName + event
+        : event;
+    const observations = [eventText && punctuate(eventText), classroom && punctuate(classroom)].filter(Boolean).join("");
     const blocks = [observations, coursework.join(coursework.join("").length > 100 ? "\n" : ""), next && punctuate(next)].filter(Boolean);
-    if (!blocks.length) return includeAction ? name + "家长您好！" : "";
-    const greeting = name + "家长您好，";
+    if (!blocks.length) return includeAction ? shortName + "家长您好！" : "";
+    const greeting = shortName + "家长您好，";
     if (!/家长[，、 ]*您好|家长[，、 ]*你好/.test(blocks[0])) {
-      const lead = !event && classroom && !classroom.startsWith("今天") ? "今天" : "";
+      const lead = !eventText && classroom && !classroom.startsWith("今天") ? "今天" : "";
       blocks[0] = greeting + lead + blocks[0];
     }
-    return formatParentText(blocks.join(length === "简短" && blocks.join("").length < 80 ? "" : "\n\n"), emoji);
+    return formatParentText(blocks.join("\n\n"), emoji);
   }
   if (length === "简短") {
     // 保留全部已记录事实和待办，通过去掉套话、压缩结构缩短，不截断事实。
@@ -411,5 +434,5 @@ export function dailyActions(r: Partial<Feedback["record"]>, rotation = 0, avoid
     ];
     for (const [pattern, label] of patterns) if (pattern.test(observed)) labels.push(label);
   }
-  return [...concrete, ...new Set(labels)].map(label => concrete.includes(label) ? label : "下次可以" + chooseAdvice(label, rotation, avoid));
+  return [...concrete, ...new Set(labels)].map(label => concrete.includes(label) ? label : formatAdviceAction(chooseAdvice(label, rotation, avoid)));
 }

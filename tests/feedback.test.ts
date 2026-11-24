@@ -146,7 +146,7 @@ it("拒绝超出范围或损坏的正确率，接受未填的科目", () => {
   expect(validData(d)).toBe(false);
 });
 
-import { compactFeedback, parentNote } from "../src/feedback";
+import { callName, compactFeedback, parentNote } from "../src/feedback";
 it("精简文案不能删除与问候写在同一行的事实", () => {
   expect(
     compactFeedback(
@@ -182,4 +182,24 @@ it("温和鼓励在正文表达不同，不只是改问候", () => {
     natural = template("虚拟同学", f, "自然亲切", false);
   expect(warm).toContain("作业已经全部完成，这一点值得肯定");
   expect(natural).not.toContain("这一点值得肯定");
+});
+it("日常微信模板三字名去姓称呼、补主语、去掉机械连接词并自然分段", () => {
+  expect(callName("林小满")).toBe("小满");
+  expect(callName("小禾")).toBe("小禾");
+  expect(callName("虚拟同学")).toBe("虚拟同学");
+  const f = blank("demo-0", "2026-11-24");
+  f.record.event = "今天主动把同桌掉的铅笔捡起来还给他。";
+  f.record.handwriting = "基本工整";
+  f.record.subjectChecks = {
+    chinese: { homeworkStatus: "已完成" },
+    math: { homeworkStatus: "已完成", learningNote: "第3题漏看条件，提醒后重新读题并订正。" },
+  };
+  f.record.details = { chinese: ["朗读较流利"] };
+  const text = template("林小满", f, "自然亲切", false, 0, "简短", true);
+  expect(text).toMatch(/^小满家长您好，小满今天主动把同桌掉的铅笔捡起来还给他/);
+  expect(text).not.toContain("林小满家长您好");
+  expect(text).not.toContain("方面，");
+  expect(text).toContain("数学第3题漏看条件，提醒后重新读题并订正");
+  expect(text).toContain("下次动笔前，可以把题目要求读完整");
+  expect(text.split("\n\n")).toHaveLength(3);
 });
