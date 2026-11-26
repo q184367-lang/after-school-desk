@@ -857,11 +857,50 @@ export function Editor({
                   >
                     AI 应用语气与篇幅
                   </button>
-                  <p className="muted controls-hint">
-                    {data.settings.emoji
-                      ? "文末最多 1 个表情 · 改过的文字可恢复"
-                      : "表情已关闭 · 改过的文字可恢复"}
-                  </p>
+                  <label className="emoji-toggle-row">
+                    <span>
+                      文末少量表情
+                      <small className="muted">
+                        {data.settings.emoji
+                          ? "已开启（仅无待办时文末 1 个）"
+                          : "表情已关闭（全篇零表情）"}
+                      </small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      aria-label="文末少量表情"
+                      checked={data.settings.emoji}
+                      onChange={(e) => {
+                        const nextEmoji = e.target.checked;
+                        const nextFeedbacks = { ...data.feedbacks };
+                        const currentKey = key(f.studentId, f.date);
+                        if (!stale && f.text.trim() && nextFeedbacks[currentKey]) {
+                          const formatted = formatParentText(f.text, nextEmoji);
+                          if (formatted !== f.text) {
+                            nextFeedbacks[currentKey] = {
+                              ...nextFeedbacks[currentKey],
+                              text: formatted,
+                              copiedAt: null,
+                              updatedAt: new Date().toISOString(),
+                            };
+                          }
+                        }
+                        if (
+                          save({
+                            ...data,
+                            settings: { ...data.settings, emoji: nextEmoji },
+                            feedbacks: nextFeedbacks,
+                          })
+                        ) {
+                          notify(
+                            nextEmoji
+                              ? "已开启文末少量表情（有待办或提醒时不显示）"
+                              : "已关闭表情并清理当前文案中的表情",
+                          );
+                        }
+                      }}
+                    />
+                  </label>
                   <div className="draft-actions">
                     <button
                       disabled={stale || !f.text}
