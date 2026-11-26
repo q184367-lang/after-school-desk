@@ -2299,3 +2299,41 @@ body { background:var(--page); color:var(--text); }
 .review-wechat-btn { width:100%; margin-top:10px; }
 [data-theme="dark"] .wechat-share-btn { color:#7ce8ac; background:#193527; border-color:#2f6448; }
 [data-theme="dark"] .wechat-share-btn:hover:not(:disabled) { background:#214533; border-color:#3f805d; }
+
+/* Mode switch & 1-on-1 Tutoring Demo */
+.mode-switch { display:inline-flex; padding:3px; border-radius:10px; background:var(--surface-subtle); border:1px solid var(--line); gap:2px; }
+.mode-switch button { padding:5px 10px; border-radius:7px; font-size:12px; font-weight:500; color:var(--secondary); min-height:28px; transition:background .15s ease, color .15s ease; }
+.mode-switch button.active { background:var(--surface); color:var(--text); box-shadow:0 1px 3px #00000014; }
+.sidebar-mode-switch { display:grid; grid-template-columns:1fr 1fr; margin:0 0 18px; }
+.topbar-mode-switch { display:none; }
+@media(max-width:960px) { .topbar-mode-switch { display:inline-flex; } }
+.tutoring-subbar { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; }
+.tutoring-student-grid { display:grid; grid-template-columns:1fr; gap:14px; }
+@media(min-width:760px) { .tutoring-student-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+.tutoring-student-card, .tutoring-history-card, .tutoring-add-card { padding:18px; display:flex; flex-direction:column; gap:12px; border:1px solid var(--line); }
+.tutoring-add-card { margin-bottom:16px; }
+.tutoring-add-card h2 { font-size:16px; margin:0; }
+.tutoring-card-top { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+.tutoring-student-head { display:flex; align-items:center; gap:10px; }
+.tutoring-quota-pill { display:inline-flex; align-items:center; gap:4px; padding:4px 9px; border-radius:999px; font-size:12px; background:var(--surface-subtle); color:var(--secondary); border:1px solid var(--line); white-space:nowrap; }
+.tutoring-memo-chip { margin:0; padding:9px 11px; border-radius:10px; font-size:12.5px; line-height:1.6; background:var(--surface-subtle); color:var(--secondary); display:flex; align-items:flex-start; gap:6px; }
+.tutoring-memo-chip svg { flex-shrink:0; margin-top:3px; color:var(--blue); }
+.tutoring-empty-memo { margin:0; font-size:13px; }
+.tutoring-card-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:auto; }
+.tutoring-card-actions button { min-height:40px; font-size:13px; border-radius:10px; }
+.tutoring-prev-memo { margin:0 0 16px; padding:12px 14px; border-radius:12px; background:var(--surface-subtle); border:1px solid var(--line); font-size:13px; }
+.tutoring-prev-memo summary { cursor:pointer; display:flex; align-items:center; gap:6px; font-weight:600; color:var(--blue); }
+.tutoring-prev-memo p { margin:8px 0 0; line-height:1.7; color:var(--text); }
+.tutoring-form { display:flex; flex-direction:column; gap:16px; }
+.tutoring-meta-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:12px; }
+.tutoring-meta-grid input, .tutoring-topic-input { width:100%; min-height:44px; margin-top:6px; padding:8px 12px; background:var(--surface-subtle); border:1px solid var(--line); border-radius:10px; color:var(--text); font-size:14px; }
+.tutoring-field-group .field-caption { margin:0 0 8px; font-size:14px; }
+.tutoring-field-group small { color:var(--secondary); font-size:12px; margin-left:6px; }
+.tutoring-private-memo { border-top:1px solid var(--line); padding-top:12px; }
+.tutoring-private-memo summary { cursor:pointer; display:flex; align-items:center; gap:6px; font-size:13px; color:var(--secondary); min-height:36px; }
+.tutoring-private-memo summary svg:last-child { margin-left:auto; }
+.tutoring-private-memo textarea { display:block; width:100%; min-height:84px; margin-top:10px; padding:10px 12px; border-radius:10px; background:var(--surface-subtle); border:1px solid var(--line); color:var(--text); line-height:1.7; }
+.tutoring-filter { flex-wrap:wrap; margin-bottom:14px; }
+.tutoring-history-list { display:flex; flex-direction:column; gap:12px; }
+.tutoring-topic-line { margin:0; font-size:14px; font-weight:500; }
+.tutoring-preview-snippet { margin:0; white-space:pre-wrap; font-size:13.5px; line-height:1.75; color:var(--secondary); padding:10px 12px; border-radius:10px; background:var(--surface-subtle); }

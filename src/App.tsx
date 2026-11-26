@@ -1,3 +1,4 @@
+import { TutoringApp } from "./tutoring/TutoringApp";
 import { ThemeControl, useTheme } from "./ui/ThemeControl";
 import { confirmLeave } from "./leave-guard";
 import { GrowthProvider } from "./ui/GrowthContext";
@@ -65,6 +66,7 @@ export default function App() {
     [data, setData] = useState(startup.data),
     [error, setError] = useState(startup.error),
     [readonly, setReadonly] = useState(!!startup.error),
+    [deskMode, setDeskMode] = useState<"afterSchool" | "tutoring">("afterSchool"),
     [page, setPage] = useState<Page>("today"),
     [date, updateDate] = useState(today()),
     [selection, setSelection] = useState<{
@@ -231,49 +233,71 @@ export default function App() {
           <aside className="desktop-sidebar">
             <div className="brand">
               <Leaf size={22} />
-              <b>晚托</b>
+              <b>{deskMode === "tutoring" ? "家教" : "晚托"}</b>
               <span>工作台</span>
             </div>
-            <nav>
-              {links.map((n) => (
+            <div className="mode-switch sidebar-mode-switch" role="tablist" aria-label="工作台模式">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={deskMode === "afterSchool"}
+                className={deskMode === "afterSchool" ? "active" : ""}
+                onClick={() => setDeskMode("afterSchool")}
+              >
+                晚托
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={deskMode === "tutoring"}
+                className={deskMode === "tutoring" ? "active" : ""}
+                onClick={() => setDeskMode("tutoring")}
+              >
+                家教 Demo
+              </button>
+            </div>
+            {deskMode === "afterSchool" && (
+              <nav>
+                {links.map((n) => (
+                  <button
+                    className={page === n.id ? "active" : ""}
+                    onClick={() => navigate(n.id)}
+                    key={n.id}
+                  >
+                    <n.icon size={19} />
+                    {n.label === "今日"
+                      ? "今日工作台"
+                      : n.label === "待发"
+                        ? "待发送"
+                        : n.label === "历史"
+                          ? "历史记录"
+                          : "更多"}
+                  </button>
+                ))}
                 <button
-                  className={page === n.id ? "active" : ""}
-                  onClick={() => navigate(n.id)}
-                  key={n.id}
+                  className={page === "growth" ? "active" : ""}
+                  onClick={() => navigate("growth")}
                 >
-                  <n.icon size={19} />
-                  {n.label === "今日"
-                    ? "今日工作台"
-                    : n.label === "待发"
-                      ? "待发送"
-                      : n.label === "历史"
-                        ? "历史记录"
-                        : "更多"}
+                  <Users size={19} />
+                  学生成长记录
                 </button>
-              ))}
-              <button
-                className={page === "growth" ? "active" : ""}
-                onClick={() => navigate("growth")}
-              >
-                <Users size={19} />
-                学生成长记录
-              </button>
-              <button
-                className={page === "weekly" ? "active" : ""}
-                onClick={() => navigate("weekly")}
-              >
-                <CalendarDays size={19} />
-                每周反馈
-              </button>
-              <button onClick={() => navigate("students")}>
-                <Users size={19} />
-                学生管理
-              </button>
-              <button onClick={() => navigate("settings")}>
-                <Settings size={19} />
-                设置
-              </button>
-            </nav>
+                <button
+                  className={page === "weekly" ? "active" : ""}
+                  onClick={() => navigate("weekly")}
+                >
+                  <CalendarDays size={19} />
+                  每周反馈
+                </button>
+                <button onClick={() => navigate("students")}>
+                  <Users size={19} />
+                  学生管理
+                </button>
+                <button onClick={() => navigate("settings")}>
+                  <Settings size={19} />
+                  设置
+                </button>
+              </nav>
+            )}
             <p>
               本机工作空间
               <br />
@@ -282,7 +306,9 @@ export default function App() {
           </aside>
           <div className="workspace">
             <header className="topbar">
-              {page === "editor" ? (
+              {deskMode === "tutoring" ? (
+                <span className="top-title">家教工作台</span>
+              ) : page === "editor" ? (
                 <button className="back-link" onClick={() => navigate("today")}>
                   <ChevronLeft size={23} />
                   今日工作台
@@ -295,7 +321,30 @@ export default function App() {
               ) : (
                 <span className="top-title">晚托工作台</span>
               )}
-              <div className="header-tools"><ThemeControl compact /><DatePicker /></div>
+              <div className="header-tools">
+                <div className="mode-switch topbar-mode-switch" role="tablist" aria-label="切换模式">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={deskMode === "afterSchool"}
+                    className={deskMode === "afterSchool" ? "active" : ""}
+                    onClick={() => setDeskMode("afterSchool")}
+                  >
+                    晚托
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={deskMode === "tutoring"}
+                    className={deskMode === "tutoring" ? "active" : ""}
+                    onClick={() => setDeskMode("tutoring")}
+                  >
+                    家教
+                  </button>
+                </div>
+                <ThemeControl compact />
+                {deskMode === "afterSchool" && <DatePicker />}
+              </div>
             </header>
             {error && (
               <div className="save-error" role="alert">
@@ -333,7 +382,9 @@ export default function App() {
                 </div>
               )}
             <main>
-              {page === "editor" && selection ? (
+              {deskMode === "tutoring" ? (
+                <TutoringApp notify={notify} />
+              ) : page === "editor" && selection ? (
                 <Editor
                   key={selection.id + selection.date}
                   selection={selection}
@@ -356,7 +407,7 @@ export default function App() {
                 <More />
               )}
             </main>
-            {page !== "editor" && (
+            {deskMode === "afterSchool" && page !== "editor" && (
               <nav className="bottom-nav" aria-label="主导航">
                 {links.map((n) => (
                   <button

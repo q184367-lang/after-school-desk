@@ -1,0 +1,876 @@
+import { useState } from "react";
+import {
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  History,
+  Lock,
+  MessageCircle,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
+import { today, type Style } from "../domain";
+import { formatParentText } from "../text-format";
+import { forwardToWeChat } from "../wechat-share";
+import { timeLabel } from "../ui/Common";
+import {
+  blankLesson,
+  FOCUS_TAGS,
+  HIGHLIGHT_TAGS,
+  latestMemoForStudent,
+  loadTutoringData,
+  MASTERY_LEVELS,
+  saveTutoringData,
+  TUTORING_SUBJECTS,
+  type TutoringData,
+  type TutoringLesson,
+  type TutoringStudent,
+} from "./domain";
+import { createTutoringFeedback } from "./feedback";
+
+type View = "home" | "lesson" | "history";
+
+export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
+  const [data, setData] = useState<TutoringData>(loadTutoringData);
+  const [view, setView] = useState<View>("home");
+  const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
+  const [stage, setStage] = useState<"record" | "review">("record");
+  const [historyStudentId, setHistoryStudentId] = useState<string>("all");
+  const [addingStudent, setAddingStudent] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newGrade, setNewGrade] = useState("三年级");
+  const [newSubject, setNewSubject] = useState("数学");
+  const [newTotal, setNewTotal] = useState("20");
+
+  const persist = (next: TutoringData) => {
+    setData(next);
+    saveTutoringData(next);
+  };
+
+  const activeLesson = data.lessons.find((l) => l.id === activeLessonId) || null;
+  const activeStudent = activeLesson
+    ? data.students.find((s) => s.id === activeLesson.studentId) || null
+    : null;
+
+  const updateLesson = (patch: Partial<TutoringLesson>) => {
+    if (!activeLesson) return;
+    const updated: TutoringLesson = {
+      ...activeLesson,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    persist({
+      ...data,
+      lessons: data.lessons.map((l) => (l.id === updated.id ? updated : l)),
+    });
+  };
+
+  const startNewLesson = (student: TutoringStudent) => {
+    const created = blankLesson(student, today());
+    persist({
+      ...data,
+      lessons: [created, ...data.lessons],
+    });
+    setActiveLessonId(created.id);
+    setStage("record");
+    setView("lesson");
+    window.scrollTo(0, 0);
+  };
+
+  const openLesson = (lesson: TutoringLesson) => {
+    setActiveLessonId(lesson.id);
+    setStage(lesson.text ? "review" : "record");
+    setView("lesson");
+    window.scrollTo(0, 0);
+  };
+
+  const generateDraft = (
+    overrideStyle?: Style,
+    overrideLength?: "简短" | "详细",
+    overrideEmoji?: boolean,
+  ) => {
+    if (!activeLesson || !activeStudent) return;
+    const style = overrideStyle ?? data.settings.style;
+    const length = overrideLength ?? data.settings.length;
+    const emoji = overrideEmoji ?? data.settings.emoji;
+    const text = createTutoringFeedback(activeStudent, activeLesson, style, emoji, length);
+    updateLesson({
+      text,
+      status: activeLesson.status === "已发送" ? "已发送" : "待发送",
+      copiedAt: null,
+    });
+    if (window.innerWidth < 1100) setStage("review");
+    notify("已生成家教反馈草稿，请核对后发送");
+  };
+
+  const handleCopy = async () => {
+    if (!activeLesson?.text.trim()) return;
+    try {
+      await navigator.clipboard.writeText(activeLesson.text);
+      updateLesson({ copiedAt: new Date().toISOString() });
+      notify("已复制，请发给家长后再手动标记已发送");
+    } catch {
+      notify("复制失败，请手动选中文本复制");
+    }
+  };
+
+  const handleWeChat = async () => {
+    if (!activeLesson?.text.trim()) return;
+    const result = await forwardToWeChat(activeLesson.text);
+    if (result.copied) updateLesson({ copiedAt: new Date().toISOString() });
+    if (result.outcome === "shared") {
+      notify("已调起系统分享并复制文案，发给家长后请手动标记已发送");
+    } else if (result.outcome === "cancelled") {
+      notify(result.copied ? "已取消分享，文案已复制到剪贴板" : "已取消分享");
+    } else if (result.outcome === "opened_wechat") {
+      notify("已复制文案并尝试打开微信，请粘贴发送后再回来标记");
+    } else if (result.copied) {
+      notify("已复制文案，请切到微信粘贴发送后再标记");
+    } else {
+      notify("复制失败，请手动选择文案后到微信粘贴");
+    }
+  };
+
+  const handleMarkSent = () => {
+    if (!activeLesson || !activeStudent || !activeLesson.text.trim()) return;
+    const now = new Date().toISOString();
+    const wasSent = activeLesson.status === "已发送";
+    const nextLessons = data.lessons.map((l) =>
+      l.id === activeLesson.id
+        ? { ...l, status: "已发送" as const, sentAt: now, updatedAt: now }
+        : l,
+    );
+    const nextStudents = wasSent
+      ? data.students
+      : data.students.map((s) =>
+          s.id === activeStudent.id
+            ? { ...s, completedLessons: s.completedLessons + 1 }
+            : s,
+        );
+    persist({ ...data, lessons: nextLessons, students: nextStudents });
+    notify("已标记本节反馈已发送（课时已自动 +1）");
+  };
+
+  const handleUndoSent = () => {
+    if (!activeLesson || !activeStudent || activeLesson.status !== "已发送") return;
+    const now = new Date().toISOString();
+    persist({
+      ...data,
+      lessons: data.lessons.map((l) =>
+        l.id === activeLesson.id
+          ? { ...l, status: "待发送" as const, sentAt: null, updatedAt: now }
+          : l,
+      ),
+      students: data.students.map((s) =>
+        s.id === activeStudent.id
+          ? { ...s, completedLessons: Math.max(0, s.completedLessons - 1) }
+          : s,
+      ),
+    });
+    notify("已撤销发送标记");
+  };
+
+  const handleDeleteLesson = () => {
+    if (!activeLesson) return;
+    if (!confirm("删除这节课的记录？此操作不可撤销。")) return;
+    persist({
+      ...data,
+      lessons: data.lessons.filter((l) => l.id !== activeLesson.id),
+    });
+    setActiveLessonId(null);
+    setView("home");
+    notify("已删除课次记录");
+  };
+
+  const handleAddStudent = () => {
+    const trimmed = newName.trim();
+    if (!trimmed) {
+      notify("请填写学员姓名");
+      return;
+    }
+    const created: TutoringStudent = {
+      id: `tut-s-${Date.now()}`,
+      name: trimmed,
+      grade: newGrade.trim() || "三年级",
+      subject: newSubject,
+      totalLessons: Math.max(1, Number(newTotal) || 20),
+      completedLessons: 0,
+      active: true,
+    };
+    persist({ ...data, students: [created, ...data.students] });
+    setNewName("");
+    setAddingStudent(false);
+    notify(`已添加家教学员「${trimmed}」`);
+  };
+
+  const pendingCount = data.lessons.filter((l) => l.status === "待发送").length;
+  const sentCount = data.lessons.filter((l) => l.status === "已发送").length;
+
+  if (view === "lesson" && activeLesson && activeStudent) {
+    const locked = activeLesson.status === "已发送";
+    const prevMemo = latestMemoForStudent(
+      data.lessons,
+      activeStudent.id,
+      activeLesson.id,
+    );
+    const toggleTag = (field: "highlights" | "focusAreas", tag: string) => {
+      const current = activeLesson[field];
+      updateLesson({
+        [field]: current.includes(tag)
+          ? current.filter((t) => t !== tag)
+          : [...current, tag],
+      });
+    };
+
+    return (
+      <div className="editor-page tutoring-editor">
+        <div className="tutoring-subbar">
+          <button className="back-link" onClick={() => setView("home")}>
+            <ChevronLeft size={20} />
+            家教工作台
+          </button>
+          <span className="draft-source-pill">Demo · 与晚托数据隔离</span>
+        </div>
+
+        <div className="editor-identity">
+          <div>
+            <h1>{activeStudent.name}</h1>
+            <span>
+              {activeStudent.grade} · {activeLesson.subject} · {activeLesson.date}
+            </span>
+          </div>
+          <span className="tutoring-quota-pill">
+            <Lock size={12} />
+            已上 {activeStudent.completedLessons}/{activeStudent.totalLessons} 节
+          </span>
+        </div>
+
+        {prevMemo && (
+          <details className="tutoring-prev-memo" open>
+            <summary>
+              <BookOpen size={15} />
+              上次课备忘（{prevMemo.date} · 仅老师可见）
+            </summary>
+            <p>{prevMemo.teacherMemo}</p>
+          </details>
+        )}
+
+        <div className="workflow-bar">
+          <div className="steps">
+            {(
+              [
+                { id: "record", label: "记录本节课" },
+                { id: "review", label: "复制与发送" },
+              ] as const
+            ).map((step) => (
+              <button
+                key={step.id}
+                className={stage === step.id ? "current" : ""}
+                onClick={() => setStage(step.id)}
+              >
+                {step.label}
+                {stage === step.id && <span className="step-dot" />}
+              </button>
+            ))}
+          </div>
+          <span className="saved-label">
+            <Check size={16} />
+            自动保存在本机
+          </span>
+        </div>
+
+        {locked && (
+          <div className="success-inline">
+            <Check size={16} />
+            已发送 · {timeLabel(activeLesson.sentAt)}
+            <button onClick={handleUndoSent}>撤销发送确认</button>
+          </div>
+        )}
+
+        {stage === "record" && (
+          <div className="record-layout">
+            <div className="record-main-col">
+              <fieldset disabled={locked} className="record-fieldset">
+                <section className="surface record-form tutoring-form">
+                  <div className="tutoring-meta-grid">
+                    <label className="subject-status-label">
+                      学科
+                      <select
+                        value={activeLesson.subject}
+                        onChange={(e) => updateLesson({ subject: e.target.value })}
+                      >
+                        {TUTORING_SUBJECTS.map((s) => (
+                          <option key={s}>{s}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="subject-status-label">
+                      上课日期
+                      <input
+                        type="date"
+                        value={activeLesson.date}
+                        onChange={(e) => updateLesson({ date: e.target.value })}
+                      />
+                    </label>
+                    <label className="subject-status-label">
+                      课时
+                      <input
+                        type="text"
+                        value={activeLesson.duration}
+                        placeholder="如 2 小时"
+                        onChange={(e) => updateLesson({ duration: e.target.value })}
+                      />
+                    </label>
+                  </div>
+
+                  <label className="subject-note-label">
+                    本节学习主题
+                    <input
+                      type="text"
+                      className="tutoring-topic-input"
+                      placeholder="例如：两位数乘两位数笔算 / 一般过去时"
+                      value={activeLesson.topic}
+                      onChange={(e) => updateLesson({ topic: e.target.value })}
+                    />
+                  </label>
+
+                  <div className="tutoring-field-group">
+                    <p className="field-caption">掌握程度</p>
+                    <div className="choices">
+                      {MASTERY_LEVELS.map((level) => (
+                        <button
+                          type="button"
+                          key={level}
+                          className={
+                            activeLesson.mastery === level ? "choice chosen" : "choice"
+                          }
+                          onClick={() =>
+                            updateLesson({
+                              mastery: activeLesson.mastery === level ? "" : level,
+                            })
+                          }
+                        >
+                          {level}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="tutoring-field-group">
+                    <p className="field-caption">
+                      课堂亮点 <small>可多选</small>
+                    </p>
+                    <div className="choices">
+                      {HIGHLIGHT_TAGS.map((tag) => (
+                        <button
+                          type="button"
+                          key={tag}
+                          className={
+                            activeLesson.highlights.includes(tag)
+                              ? "choice chosen"
+                              : "choice"
+                          }
+                          onClick={() => toggleTag("highlights", tag)}
+                        >
+                          {tag}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="tutoring-field-group">
+                    <p className="field-caption">
+                      需关注卡点 <small>可多选</small>
+                    </p>
+                    <div className="choices">
+                      {FOCUS_TAGS.map((tag) => (
+                        <button
+                          type="button"
+                          key={tag}
+                          className={
+                            activeLesson.focusAreas.includes(tag)
+                              ? "choice chosen"
+                              : "choice"
+                          }
+                          onClick={() => toggleTag("focusAreas", tag)}
+                        >
+                          {tag}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="subject-note-label">
+                    具体例题 / 课堂细节 <small>选填</small>
+                    <textarea
+                      placeholder="记一道典型错题或具体表现，家长会更有体感。"
+                      value={activeLesson.detail}
+                      onChange={(e) => updateLesson({ detail: e.target.value })}
+                    />
+                  </label>
+
+                  <label className="subject-note-label">
+                    课后巩固建议 <small>选填，留空不硬凑</small>
+                    <textarea
+                      placeholder="例如：错题本上 2 道进位题明天重做一遍，约 10 分钟。"
+                      value={activeLesson.homework}
+                      onChange={(e) => updateLesson({ homework: e.target.value })}
+                    />
+                  </label>
+
+                  <details className="tutoring-private-memo">
+                    <summary>
+                      <Lock size={14} />
+                      老师内部备忘（仅自己可见，绝不写入家长文案）
+                      <ChevronDown size={16} />
+                    </summary>
+                    <textarea
+                      placeholder="记下节课先抽查什么、接下来讲哪一章……"
+                      value={activeLesson.teacherMemo}
+                      onChange={(e) => updateLesson({ teacherMemo: e.target.value })}
+                    />
+                  </details>
+                </section>
+              </fieldset>
+
+              <div className="sticky-action">
+                <button
+                  className="primary wide"
+                  disabled={locked}
+                  onClick={() => generateDraft()}
+                >
+                  生成家长反馈
+                </button>
+                <p>Demo 使用本地规则模板，老师内部备忘与课时不会发给家长</p>
+              </div>
+            </div>
+
+            <aside className="desktop-draft-preview surface">
+              <div className="preview-heading">
+                <h2>反馈预览</h2>
+                <span className="draft-source-pill">家教模板</span>
+              </div>
+              <p className="muted">
+                {activeLesson.copiedAt && !locked
+                  ? "已复制 · 尚未确认发送"
+                  : "生成后核对，发给家长后再手动标记。"}
+              </p>
+              <p className={`desktop-preview-text ${!activeLesson.text ? "is-empty" : ""}`}>
+                {activeLesson.text || "填写左侧本节课内容后，点击「生成家长反馈」。"}
+              </p>
+              {activeLesson.text && (
+                <div className="desktop-preview-actions">
+                  <div className="desktop-preview-copy-row">
+                    <button className="secondary wide" onClick={handleCopy}>
+                      <Copy size={16} />
+                      {activeLesson.copiedAt ? "再次复制" : "复制反馈"}
+                    </button>
+                    <button
+                      className="wechat-share-btn wide"
+                      onClick={() => void handleWeChat()}
+                    >
+                      <MessageCircle size={16} />
+                      转发到微信
+                    </button>
+                  </div>
+                  {!locked && (
+                    <button className="primary wide" onClick={handleMarkSent}>
+                      标记已发送
+                    </button>
+                  )}
+                  <button
+                    className="text-button preview-edit-link"
+                    onClick={() => setStage("review")}
+                  >
+                    编辑与调整语气
+                  </button>
+                </div>
+              )}
+            </aside>
+          </div>
+        )}
+
+        {stage === "review" && (
+          <>
+            <section className="surface review-panel">
+              <div className="section-heading">
+                <div className="review-title-group">
+                  <h2>{locked ? "已发送反馈" : "复制与发送"}</h2>
+                  <span className="draft-source-pill">家教模板</span>
+                </div>
+                <span>可直接编辑</span>
+              </div>
+              <fieldset disabled={locked}>
+                <textarea
+                  className="feedback-text"
+                  aria-label="家教反馈文案"
+                  value={activeLesson.text}
+                  placeholder="可返回上一页生成草稿，或直接编写反馈。"
+                  onChange={(e) =>
+                    updateLesson({
+                      text: e.target.value,
+                      status: activeLesson.status === "已发送" ? "已发送" : "待发送",
+                      copiedAt: null,
+                    })
+                  }
+                />
+                <button
+                  type="button"
+                  className="wechat-share-btn wide review-wechat-btn"
+                  disabled={!activeLesson.text.trim()}
+                  onClick={() => void handleWeChat()}
+                >
+                  <MessageCircle size={16} />
+                  转发到微信
+                </button>
+                <div className="draft-actions primary-tools">
+                  <button type="button" onClick={() => generateDraft()}>
+                    <RotateCcw size={15} />
+                    重新生成
+                  </button>
+                </div>
+                <details className="review-more">
+                  <summary>
+                    调整文案（语气 / 篇幅 / 表情）
+                    <ChevronDown size={16} />
+                  </summary>
+                  <div className="feedback-controls">
+                    <div className="draft-options">
+                      <label>
+                        篇幅
+                        <select
+                          value={data.settings.length}
+                          onChange={(e) => {
+                            const nextLen = e.target.value as "简短" | "详细";
+                            persist({
+                              ...data,
+                              settings: { ...data.settings, length: nextLen },
+                            });
+                            generateDraft(data.settings.style, nextLen, data.settings.emoji);
+                          }}
+                        >
+                          <option value="简短">简短反馈</option>
+                          <option value="详细">详细反馈</option>
+                        </select>
+                      </label>
+                      <label>
+                        语气
+                        <select
+                          value={data.settings.style}
+                          onChange={(e) => {
+                            const nextStyle = e.target.value as Style;
+                            persist({
+                              ...data,
+                              settings: { ...data.settings, style: nextStyle },
+                            });
+                            generateDraft(nextStyle, data.settings.length, data.settings.emoji);
+                          }}
+                        >
+                          <option value="自然亲切">自然亲切</option>
+                          <option value="温和鼓励">温和鼓励</option>
+                          <option value="简洁专业">简洁专业</option>
+                        </select>
+                      </label>
+                    </div>
+                    <label className="emoji-toggle-row">
+                      <span>
+                        文末少量表情
+                        <small className="muted">
+                          {data.settings.emoji
+                            ? "已开启（仅无待办时文末 1 个）"
+                            : "表情已关闭（全篇零表情）"}
+                        </small>
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={data.settings.emoji}
+                        onChange={(e) => {
+                          const nextEmoji = e.target.checked;
+                          const nextLessons = data.lessons.map((l) =>
+                            l.id === activeLesson.id && l.text.trim()
+                              ? {
+                                  ...l,
+                                  text: formatParentText(l.text, nextEmoji),
+                                  copiedAt: null,
+                                }
+                              : l,
+                          );
+                          persist({
+                            ...data,
+                            settings: { ...data.settings, emoji: nextEmoji },
+                            lessons: nextLessons,
+                          });
+                        }}
+                      />
+                    </label>
+                  </div>
+                </details>
+              </fieldset>
+            </section>
+
+            <div className="sticky-action send-actions">
+              <button
+                className="secondary wide"
+                disabled={!activeLesson.text.trim()}
+                onClick={handleCopy}
+              >
+                <Copy size={17} />
+                {activeLesson.copiedAt ? "再次复制" : "复制反馈"}
+              </button>
+              {!locked ? (
+                <button
+                  className="primary wide"
+                  disabled={!activeLesson.text.trim()}
+                  onClick={handleMarkSent}
+                >
+                  标记已发送
+                </button>
+              ) : (
+                <button className="primary wide" onClick={() => setView("home")}>
+                  返回家教工作台
+                </button>
+              )}
+              <p>复制或转发不代表已发送，请发给家长后再手动标记。</p>
+            </div>
+          </>
+        )}
+
+        <button className="delete-feedback" onClick={handleDeleteLesson}>
+          <Trash2 size={13} />
+          删除本节课记录
+        </button>
+      </div>
+    );
+  }
+
+  if (view === "history") {
+    const filtered = data.lessons
+      .filter((l) => historyStudentId === "all" || l.studentId === historyStudentId)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt));
+
+    return (
+      <div className="page tutoring-page">
+        <div className="tutoring-subbar">
+          <button className="back-link" onClick={() => setView("home")}>
+            <ChevronLeft size={20} />
+            家教工作台
+          </button>
+        </div>
+        <div className="page-title">
+          <h1>家教历史课次</h1>
+          <span>共 {filtered.length} 节</span>
+        </div>
+        <div className="segments tutoring-filter">
+          <button
+            className={historyStudentId === "all" ? "selected" : ""}
+            onClick={() => setHistoryStudentId("all")}
+          >
+            全部学员
+          </button>
+          {data.students.map((s) => (
+            <button
+              key={s.id}
+              className={historyStudentId === s.id ? "selected" : ""}
+              onClick={() => setHistoryStudentId(s.id)}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+        <div className="tutoring-history-list">
+          {filtered.map((l) => {
+            const stu = data.students.find((s) => s.id === l.studentId);
+            return (
+              <section key={l.id} className="surface tutoring-history-card">
+                <div className="tutoring-card-top">
+                  <div>
+                    <strong>{stu?.name || "未知学员"}</strong>
+                    <span className="muted">
+                      {" "}
+                      · {l.subject} · {l.date}
+                    </span>
+                  </div>
+                  <span className={`badge badge-${l.status}`}>{l.status}</span>
+                </div>
+                <p className="tutoring-topic-line">
+                  主题：{l.topic || "未填写主题"}
+                  {l.mastery ? `（${l.mastery}）` : ""}
+                </p>
+                {l.text && <p className="tutoring-preview-snippet">{l.text}</p>}
+                {l.teacherMemo && (
+                  <p className="tutoring-memo-chip">
+                    <Lock size={12} /> 老师备忘：{l.teacherMemo}
+                  </p>
+                )}
+                <button
+                  className="text-button"
+                  onClick={() => openLesson(l)}
+                >
+                  打开查看 / 编辑 <ChevronRight size={14} />
+                </button>
+              </section>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page tutoring-page">
+      <div className="page-title">
+        <h1>家教工作台</h1>
+        <span className="draft-source-pill">独立 Demo · 未同步 GitHub</span>
+      </div>
+      <p className="xiaofu-intro">
+        一对一课后 2 分钟整理反馈，备课备忘与课时仅自己可见
+      </p>
+
+      <div className="xiaofu-stats" aria-label="家教概览">
+        <div>
+          <span>已发反馈</span>
+          <strong>{sentCount}</strong>
+          <small>累计已发送课次</small>
+        </div>
+        <div>
+          <span>待发送</span>
+          <strong>{pendingCount}</strong>
+          <small>草稿尚未标记</small>
+        </div>
+      </div>
+
+      <div className="growth-entry-links">
+        <button onClick={() => setAddingStudent((v) => !v)}>
+          <span>
+            <Plus size={15} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+            添加家教学员
+          </span>
+          <ChevronRight size={15} />
+        </button>
+        <button
+          onClick={() => {
+            setHistoryStudentId("all");
+            setView("history");
+          }}
+        >
+          <span>
+            <History size={15} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+            全部历史课次
+          </span>
+          <ChevronRight size={15} />
+        </button>
+      </div>
+
+      {addingStudent && (
+        <section className="surface tutoring-add-card">
+          <h2>新增家教学员（Demo 虚构测试）</h2>
+          <div className="tutoring-meta-grid">
+            <label className="subject-status-label">
+              学员姓名
+              <input
+                type="text"
+                placeholder="如：沈知夏"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+              />
+            </label>
+            <label className="subject-status-label">
+              年级
+              <input
+                type="text"
+                value={newGrade}
+                onChange={(e) => setNewGrade(e.target.value)}
+              />
+            </label>
+            <label className="subject-status-label">
+              主修学科
+              <select
+                value={newSubject}
+                onChange={(e) => setNewSubject(e.target.value)}
+              >
+                {TUTORING_SUBJECTS.map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+            <label className="subject-status-label">
+              总课时（节）
+              <input
+                type="number"
+                min={1}
+                value={newTotal}
+                onChange={(e) => setNewTotal(e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="draft-actions">
+            <button className="primary" onClick={handleAddStudent}>
+              保存学员
+            </button>
+            <button className="secondary" onClick={() => setAddingStudent(false)}>
+              取消
+            </button>
+          </div>
+        </section>
+      )}
+
+      <section className="tutoring-student-grid">
+        {data.students.map((s) => {
+          const stuLessons = data.lessons.filter((l) => l.studentId === s.id);
+          const memo = latestMemoForStudent(data.lessons, s.id);
+          const remaining = Math.max(0, s.totalLessons - s.completedLessons);
+          return (
+            <div key={s.id} className="surface tutoring-student-card">
+              <div className="tutoring-card-top">
+                <div className="tutoring-student-head">
+                  <span className="initial-avatar">{s.name[0]}</span>
+                  <div>
+                    <strong>{s.name}</strong>
+                    <div className="muted">
+                      {s.grade} · {s.subject}
+                    </div>
+                  </div>
+                </div>
+                <span className="tutoring-quota-pill">
+                  <Lock size={11} /> 剩 {remaining} 节
+                </span>
+              </div>
+              {memo ? (
+                <p className="tutoring-memo-chip">
+                  <BookOpen size={12} /> 上次备忘：{memo.teacherMemo}
+                </p>
+              ) : (
+                <p className="muted tutoring-empty-memo">暂无上次备忘，点下方开始记课</p>
+              )}
+              <div className="tutoring-card-actions">
+                <button
+                  className="primary"
+                  onClick={() => startNewLesson(s)}
+                >
+                  记一节课
+                </button>
+                <button
+                  className="secondary"
+                  onClick={() => {
+                    setHistoryStudentId(s.id);
+                    setView("history");
+                  }}
+                >
+                  历次记录 ({stuLessons.length})
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </section>
+
+      <p className="footnote">
+        <Check size={14} /> 独立本机 Demo 存储（tutoring-desk-demo-v1），不影响晚托数据
+      </p>
+    </div>
+  );
+}
