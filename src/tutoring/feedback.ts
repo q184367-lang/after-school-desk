@@ -1,7 +1,11 @@
 import type { Style } from "../domain";
 import { callName, parentNote } from "../feedback";
 import { formatParentText } from "../text-format";
-import type { TutoringLesson, TutoringStudent } from "./domain";
+import type {
+  TutoringLesson,
+  TutoringStudent,
+  TutoringSubjectEntry,
+} from "./domain";
 
 const punctuate = (value: string) => {
   const trimmed = value.trim();
@@ -9,151 +13,212 @@ const punctuate = (value: string) => {
   return /[。！？!?]$/.test(trimmed) ? trimmed : `${trimmed}。`;
 };
 
-const focusLabels: Record<string, Record<Style, string>> = {
+const highlightDetail: Record<string, string> = {
+  专注度高: "听讲专注度很高",
+  思路清晰: "跟着思考时思路很清晰",
+  能独立找答题线索: "能够独立找到答题线索，说明正在慢慢摸清解题思路",
+  愿意主动提问: "遇到拿不准的地方愿意主动提问",
+  订正认真: "发现问题后订正非常认真",
+  举一反三快: "讲解后能够较快举一反三",
+};
+
+const focusDetail: Record<string, { explain: string; plan: string }> = {
+  语言表达与答案组织待加强: {
+    explain: "语言表达和答案组织能力还需要进一步加强",
+    plan: "后续课上我会继续引导把找到的线索整理成完整、准确的句子",
+  },
   审题易漏条件: {
-    自然亲切: "审题时容易漏掉题目里的关键条件",
-    温和鼓励: "审题时偶尔会漏看条件，可以先慢下来圈一圈",
-    简洁专业: "审题存在漏看条件现象",
+    explain: "审题时还容易漏掉题目里的关键条件",
+    plan: "后续会重点带着养成圈画题目条件的习惯",
   },
   计算易错漏: {
-    自然亲切: "计算过程中还有少量错漏",
-    温和鼓励: "计算细节还需要再放稳一点",
-    简洁专业: "计算仍有错漏",
+    explain: "计算细节上还容易出现小错漏",
+    plan: "后续会继续带着放稳计算节奏、规范验算步骤",
   },
   概念易混淆: {
-    自然亲切: "部分基础概念还容易混淆",
-    温和鼓励: "有几个概念还容易弄混，多对比两次就能理顺",
-    简洁专业: "部分概念存在混淆",
-  },
-  畏难需要引导: {
-    自然亲切: "遇到难题时还需要先引导一下思路",
-    温和鼓励: "碰到难题时先需要一点鼓励和引导，理顺开头后就能往下做",
-    简洁专业: "难题起步阶段需引导",
+    explain: "部分基础概念还容易混淆",
+    plan: "后面会安排对比梳理和滚动复习，帮助把概念记牢",
   },
   步骤易跳步: {
-    自然亲切: "解题步骤容易跳步",
-    温和鼓励: "写步骤时容易跳步，把中间过程写完整会更稳",
-    简洁专业: "解题过程存在跳步",
+    explain: "解题时容易跳步，中间过程写得还不够完整",
+    plan: "后续会继续要求把关键中间步骤写清楚，减少无谓失分",
   },
-  表达不够完整: {
-    自然亲切: "口头或书面表达还可以再完整一些",
-    温和鼓励: "思路有了，表达可以试着说得再完整一点",
-    简洁专业: "答题表达不够完整",
+  畏难需要引导: {
+    explain: "遇到稍难的题目时起步还需要先引导一下",
+    plan: "后续会带着把难题拆成小步骤，帮孩子建立独立动笔的信心",
   },
 };
 
-const masteryText: Record<string, Record<Style, string>> = {
-  已掌握: {
-    自然亲切: "本节内容已经掌握",
-    温和鼓励: "本节内容已经扎实掌握",
-    简洁专业: "已掌握",
-  },
-  "基本掌握，需巩固": {
-    自然亲切: "基本掌握，需巩固",
-    温和鼓励: "已经基本掌握，细节再巩固一下就更稳了",
-    简洁专业: "基本掌握，需巩固",
-  },
-  仍需重点突破: {
-    自然亲切: "这部分还需要重点突破",
-    温和鼓励: "这部分目前还有些吃力，我们后面分小步重点突破",
-    简洁专业: "仍需重点突破",
-  },
-};
+function hasEntryContent(entry: TutoringSubjectEntry) {
+  return Boolean(
+    entry.topic.trim() ||
+      entry.mastery ||
+      entry.highlights.length ||
+      entry.focusAreas.length ||
+      entry.detail.trim() ||
+      entry.advice.trim(),
+  );
+}
+
+function buildSubjectSection(
+  shortName: string,
+  entry: TutoringSubjectEntry,
+  style: Style,
+  length: "简短" | "详细",
+): string {
+  const topic = entry.topic.trim();
+  const detail = parentNote(entry.detail);
+  const advice = entry.advice.trim();
+  const heading = style === "简洁专业" ? `${entry.subject}：` : `${entry.subject}方面：`;
+
+  if (style === "简洁专业") {
+    const parts: string[] = [];
+    if (topic) parts.push(`本节内容为${topic}`);
+    if (entry.mastery) parts.push(`掌握情况：${entry.mastery}`);
+    if (entry.highlights.length) parts.push(`亮点：${entry.highlights.join("、")}`);
+    if (entry.focusAreas.length) parts.push(`需加强：${entry.focusAreas.join("、")}`);
+    if (detail) parts.push(detail.replace(/。$/, ""));
+    if (advice) parts.push(`建议：${advice.replace(/。$/, "")}`);
+    return `${heading}${punctuate(parts.join("；"))}`;
+  }
+
+  const paragraphs: string[] = [];
+  const firstPara: string[] = [];
+
+  if (topic) {
+    if (entry.highlights.length) {
+      const hText = entry.highlights
+        .map((h) => (length === "详细" ? highlightDetail[h] || h : h))
+        .join("，");
+      firstPara.push(
+        style === "温和鼓励"
+          ? `今天${shortName}在「${topic}」上有不错的表现，${hText}，这一点很值得肯定`
+          : `今天${shortName}在「${topic}」上表现不错，${hText}`,
+      );
+    } else if (entry.mastery === "表现不错，已掌握") {
+      firstPara.push(
+        `今天带${shortName}进行了${topic}，整体来看掌握情况很不错，希望继续保持`,
+      );
+    } else {
+      firstPara.push(`今天主要进行了${topic}`);
+    }
+  } else if (entry.highlights.length) {
+    const hText = entry.highlights
+      .map((h) => (length === "详细" ? highlightDetail[h] || h : h))
+      .join("，");
+    firstPara.push(`今天${shortName}课堂上${hText}`);
+  }
+
+  if (detail && !entry.focusAreas.length) {
+    firstPara.push(detail.replace(/。$/, ""));
+  } else if (entry.mastery && entry.mastery !== "表现不错，已掌握" && !entry.focusAreas.length) {
+    firstPara.push(`目前${entry.mastery}`);
+  }
+
+  if (firstPara.length) {
+    paragraphs.push(firstPara.map(punctuate).join(""));
+  }
+
+  if (entry.focusAreas.length) {
+    const explains = entry.focusAreas
+      .map((f) => focusDetail[f]?.explain || f)
+      .join("；");
+    const primaryPlan = focusDetail[entry.focusAreas[0]]?.plan;
+    const focusSentences: string[] = [];
+    focusSentences.push(
+      style === "温和鼓励"
+        ? `不过，目前还可以再慢慢加强的是${explains}`
+        : `不过，目前还需要加强的是${explains}`,
+    );
+    if (detail) focusSentences.push(detail.replace(/。$/, ""));
+    if (length === "详细" && primaryPlan) focusSentences.push(primaryPlan);
+    paragraphs.push(focusSentences.map(punctuate).join(""));
+  }
+
+  if (advice) {
+    paragraphs.push(punctuate(advice));
+  }
+
+  return `${heading}\n${paragraphs.join(length === "详细" && paragraphs.length > 1 ? "\n\n" : "\n")}`;
+}
 
 /**
- * Generates parent-facing 1-on-1 tutoring feedback strictly from lesson facts.
+ * Generates warm, structured 1-on-1 tutoring parent feedback strictly from recorded lesson facts.
  * Teacher-only fields (`teacherMemo`, `totalLessons`, `completedLessons`) are never read.
  */
 export function createTutoringFeedback(
   student: Pick<TutoringStudent, "name">,
   lesson: Pick<
     TutoringLesson,
-    "subject" | "topic" | "mastery" | "highlights" | "focusAreas" | "detail" | "homework"
+    "sessionNumber" | "subjectEntries" | "careNote"
   >,
   style: Style,
   emoji = false,
   length: "简短" | "详细" = "详细",
 ): string {
   const shortName = callName(student.name);
-  const topic = lesson.topic.trim();
-  const detail = parentNote(lesson.detail);
-  const homework = lesson.homework.trim();
-  const highlights = lesson.highlights.filter(Boolean);
-  const focus = lesson.focusAreas
-    .filter(Boolean)
-    .map((tag) => focusLabels[tag]?.[style] || tag);
+  const activeEntries = lesson.subjectEntries.filter(hasEntryContent);
+  const blocks: string[] = [];
 
-  const openingParts: string[] = [];
-  if (topic) {
-    if (style === "简洁专业") {
-      const suffix = lesson.mastery ? `（${masteryText[lesson.mastery][style]}）` : "";
-      openingParts.push(`今日${lesson.subject}课内容：${topic}${suffix}`);
-    } else if (style === "温和鼓励") {
-      openingParts.push(`今天${lesson.subject}课一起梳理了「${topic}」`);
-    } else {
-      openingParts.push(`今天${lesson.subject}课主要学习了「${topic}」`);
-    }
-  } else if (lesson.subject) {
-    openingParts.push(
+  if (lesson.sessionNumber > 0) {
+    blocks.push(`${shortName}第${lesson.sessionNumber}次辅导反馈`);
+  }
+
+  // Opening overview
+  const topicList = activeEntries
+    .map((e) => (e.topic.trim() ? `${e.subject}${e.topic.trim()}` : `${e.subject}辅导`))
+    .filter(Boolean);
+
+  if (topicList.length) {
+    const joinedTopics =
+      topicList.length === 2
+        ? `${topicList[0]}和${topicList[1]}`
+        : topicList.join("、");
+    blocks.push(
       style === "简洁专业"
-        ? `今日完成了${lesson.subject}课学习`
-        : `今天完成了${lesson.subject}课的学习`,
+        ? `家长您好，今日主要进行了${joinedTopics}。`
+        : `家长您好！今天主要带${shortName}进行了${joinedTopics}。`,
     );
-  }
-
-  if (highlights.length && style !== "简洁专业") {
-    const joined = highlights.join("、");
-    openingParts.push(
-      style === "温和鼓励"
-        ? `${shortName}课堂上${joined}，状态很稳`
-        : `${shortName}课堂上${joined}`,
-    );
-  }
-
-  const opening = openingParts.length
-    ? punctuate(`${shortName}家长您好，${openingParts.join("，")}`)
-    : `${shortName}家长您好！`;
-
-  const bodyPieces: string[] = [];
-  if (style === "简洁专业") {
-    const notes: string[] = [];
-    if (highlights.length) notes.push(`亮点：${highlights.join("、")}`);
-    if (focus.length) notes.push(focus.join("，"));
-    if (detail) notes.push(detail.replace(/。$/, ""));
-    if (notes.length) {
-      bodyPieces.push(punctuate(`课堂情况：${notes.join("；")}`));
-    }
   } else {
-    const masteryLine = lesson.mastery
-      ? `掌握情况：${masteryText[lesson.mastery][style]}`
-      : "";
-    const detailItems: string[] = [];
-    if (length === "详细" && focus.length) {
-      detailItems.push(focus.join("，"));
-    }
-    if (detail) {
-      detailItems.push(detail.replace(/。$/, ""));
-    }
-    const combined = [masteryLine, ...detailItems].filter(Boolean);
-    if (combined.length) {
-      bodyPieces.push(
-        combined.length > 1
-          ? punctuate(combined[0]) + punctuate(combined.slice(1).join("；"))
-          : punctuate(combined[0]),
-      );
-    }
+    blocks.push(`家长您好！今天完成了${shortName}的辅导课程。`);
   }
 
-  const homeworkBlock = homework
-    ? punctuate(
-        style === "简洁专业"
-          ? `课后建议：${homework.replace(/。$/, "")}`
-          : style === "温和鼓励"
-            ? `课后小练习：不妨${homework.replace(/^不妨/, "").replace(/。$/, "")}`
-            : `课后巩固：${homework.replace(/。$/, "")}`,
-      )
-    : "";
+  // Subject sections
+  for (const entry of activeEntries) {
+    blocks.push(buildSubjectSection(shortName, entry, style, length));
+  }
 
-  const blocks = [opening, bodyPieces.join("\n"), homeworkBlock].filter(Boolean);
+  // Care reminder (only when filled)
+  const care = parentNote(lesson.careNote);
+  if (care) {
+    blocks.push(
+      style === "简洁专业"
+        ? `状态提醒：${punctuate(care)}`
+        : `另外提醒一下：\n${punctuate(care)}`,
+    );
+  }
+
+  // Warm closing summary (in detailed mode or non-professional mode when multiple facts exist)
+  if (length === "详细" && style !== "简洁专业" && activeEntries.length > 0) {
+    const firstHighlight = activeEntries.find((e) => e.highlights.length > 0);
+    const firstFocus = activeEntries.find((e) => e.focusAreas.length > 0);
+    const closing: string[] = [];
+    if (firstHighlight) {
+      closing.push(
+        `总体来说，今天${shortName}的学习表现很不错，尤其是${firstHighlight.subject}${firstHighlight.highlights[0]}，是一个值得肯定的进步！`,
+      );
+    } else {
+      closing.push(`总体来说，今天${shortName}的学习状态比较稳定。`);
+    }
+    if (firstFocus) {
+      closing.push(
+        `接下来我们继续把${firstFocus.focusAreas[0].replace(/待加强$/, "")}练起来，一点点把细节做扎实。`,
+      );
+    } else {
+      closing.push("在家练习时如果有拿不准的地方，随时在微信上跟我沟通。");
+    }
+    blocks.push(closing.join(""));
+  }
+
   return formatParentText(blocks.join("\n\n"), emoji);
 }

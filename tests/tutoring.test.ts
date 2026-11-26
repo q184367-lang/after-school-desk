@@ -7,7 +7,7 @@ import {
 } from "../src/tutoring/domain";
 import { createTutoringFeedback } from "../src/tutoring/feedback";
 
-describe("家教工作台 Demo", () => {
+describe("家教工作台 Demo（多科 + 温暖长反馈）", () => {
   it("家教存储键与晚托存储键物理隔离", () => {
     expect(TUTORING_STORAGE).not.toBe(STORAGE);
     const data = initialTutoringData();
@@ -15,7 +15,7 @@ describe("家教工作台 Demo", () => {
     expect(data.lessons.every((l) => l.mode === "tutoring")).toBe(true);
   });
 
-  it("家长反馈严禁泄露老师内部备忘与课时信息，三种语气有区分", () => {
+  it("支持单节多科、第X次标题、生活关怀提醒，且严禁泄露老师备忘与剩余课时", () => {
     const data = initialTutoringData();
     const student = data.students[0];
     const lesson = data.lessons[0];
@@ -24,30 +24,42 @@ describe("家教工作台 Demo", () => {
     const pro = createTutoringFeedback(student, lesson, "简洁专业", false, "详细");
 
     for (const text of [natural, warm, pro]) {
-      expect(text).toMatch(/^小满家长您好/);
-      expect(text).toContain("两位数乘两位数笔算");
-      expect(text).not.toContain("抽查 2 道连续进位乘法");
+      expect(text).toContain("小满第15次辅导反馈");
+      expect(text).toContain("语文");
+      expect(text).toContain("英语");
+      expect(text).toContain("流鼻涕");
+      expect(text).not.toContain("先口头说完整句");
+      expect(text).not.toContain("剩余");
       expect(text).not.toContain("20");
-      expect(text).not.toContain("课时");
     }
 
-    expect(natural).toContain("主要学习了「两位数乘两位数笔算」");
-    expect(warm).toContain("一起梳理了「两位数乘两位数笔算」");
-    expect(pro).toContain("今日数学课内容：两位数乘两位数笔算（基本掌握，需巩固）");
+    expect(natural).toContain("语文方面：");
+    expect(natural).toContain("英语方面：");
+    expect(natural).toContain("另外提醒一下：");
+    expect(natural).toContain("总体来说，今天小满的学习表现很不错");
+    expect(natural.replace(/\s+/g, "").length).toBeGreaterThanOrEqual(250);
+    expect(warm).toContain("这一点很值得肯定");
+    expect(pro).toContain("状态提醒：");
   });
 
   it("表情管理与晚托一致：关闭零表情，开启且无待办时文末最多 1 个", () => {
     const smooth = {
-      subject: "数学",
-      topic: "乘法口诀复习",
-      mastery: "已掌握" as const,
-      highlights: ["专注度高"],
-      focusAreas: [],
-      detail: "",
-      homework: "",
+      sessionNumber: 8,
+      subjectEntries: [
+        {
+          subject: "英语",
+          topic: "第六单元单词复习",
+          mastery: "表现不错，已掌握" as const,
+          highlights: ["专注度高"],
+          focusAreas: [],
+          detail: "",
+          advice: "",
+        },
+      ],
+      careNote: "",
     };
-    const off = createTutoringFeedback({ name: "林小满" }, smooth, "自然亲切", false);
-    const on = createTutoringFeedback({ name: "林小满" }, smooth, "自然亲切", true);
+    const off = createTutoringFeedback({ name: "林小满" }, smooth, "自然亲切", false, "简短");
+    const on = createTutoringFeedback({ name: "林小满" }, smooth, "自然亲切", true, "简短");
     expect(off).not.toMatch(/\p{Extended_Pictographic}/u);
     expect(on.endsWith("📝")).toBe(true);
     expect([...on.matchAll(/\p{Extended_Pictographic}/gu)]).toHaveLength(1);
@@ -56,6 +68,6 @@ describe("家教工作台 Demo", () => {
   it("能准确读取该学员上一节课的老师备忘", () => {
     const data = initialTutoringData();
     const memo = latestMemoForStudent(data.lessons, "tut-s1");
-    expect(memo?.teacherMemo).toContain("抽查 2 道连续进位乘法");
+    expect(memo?.teacherMemo).toContain("第六单元新词");
   });
 });

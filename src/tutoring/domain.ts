@@ -1,12 +1,12 @@
 import { today, type Style } from "../domain";
 
-export const TUTORING_STORAGE = "tutoring-desk-demo-v1";
+export const TUTORING_STORAGE = "tutoring-desk-demo-v2";
 
-export type MasteryLevel = "已掌握" | "基本掌握，需巩固" | "仍需重点突破";
+export type MasteryLevel = "表现不错，已掌握" | "基本掌握，需巩固" | "仍需重点突破";
 export type TutoringStatus = "未记录" | "待发送" | "已发送";
 
 export const MASTERY_LEVELS: readonly MasteryLevel[] = [
-  "已掌握",
+  "表现不错，已掌握",
   "基本掌握，需巩固",
   "仍需重点突破",
 ];
@@ -14,24 +14,30 @@ export const MASTERY_LEVELS: readonly MasteryLevel[] = [
 export const HIGHLIGHT_TAGS = [
   "专注度高",
   "思路清晰",
+  "能独立找答题线索",
   "愿意主动提问",
-  "举一反三快",
   "订正认真",
-  "步骤规范",
+  "举一反三快",
 ] as const;
 
 export const FOCUS_TAGS = [
+  "语言表达与答案组织待加强",
   "审题易漏条件",
   "计算易错漏",
   "概念易混淆",
-  "畏难需要引导",
   "步骤易跳步",
-  "表达不够完整",
+  "畏难需要引导",
+] as const;
+
+export const CARE_QUICK_NOTES = [
+  "上课时有点流鼻涕，不知道是不是有些着凉，今晚可以留意一下孩子的状态，注意休息、适当补充水分。",
+  "今天上课后半段略显疲惫，今晚建议早点休息，养足精神。",
+  "今天精神状态很饱满，全程配合度很高。",
 ] as const;
 
 export const TUTORING_SUBJECTS = [
-  "数学",
   "语文",
+  "数学",
   "英语",
   "物理",
   "化学",
@@ -42,25 +48,32 @@ export interface TutoringStudent {
   id: string;
   name: string;
   grade: string;
-  subject: string;
+  subjects: string[];
   totalLessons: number;
   completedLessons: number;
   active: boolean;
+}
+
+export interface TutoringSubjectEntry {
+  subject: string;
+  topic: string;
+  mastery: MasteryLevel | "";
+  highlights: string[];
+  focusAreas: string[];
+  detail: string;
+  advice: string;
 }
 
 export interface TutoringLesson {
   id: string;
   mode: "tutoring";
   studentId: string;
+  sessionNumber: number;
   date: string;
-  subject: string;
   duration: string;
-  topic: string;
-  mastery: MasteryLevel | "";
-  highlights: string[];
-  focusAreas: string[];
-  detail: string;
-  homework: string;
+  subjectEntries: TutoringSubjectEntry[];
+  /** Warm parent-facing care reminder (e.g. runny nose, fatigue). Optional. */
+  careNote: string;
   /** Teacher-only prep note for next lesson. Never exported to parent text. */
   teacherMemo: string;
   text: string;
@@ -71,7 +84,7 @@ export interface TutoringLesson {
 }
 
 export interface TutoringData {
-  version: 1;
+  version: 2;
   students: TutoringStudent[];
   lessons: TutoringLesson[];
   settings: {
@@ -81,20 +94,29 @@ export interface TutoringData {
   };
 }
 
-export function blankLesson(student: TutoringStudent, date = today()): TutoringLesson {
+export function blankSubjectEntry(subject: string): TutoringSubjectEntry {
   return {
-    id: `tut-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    mode: "tutoring",
-    studentId: student.id,
-    date,
-    subject: student.subject,
-    duration: "2 小时",
+    subject,
     topic: "",
     mastery: "",
     highlights: [],
     focusAreas: [],
     detail: "",
-    homework: "",
+    advice: "",
+  };
+}
+
+export function blankLesson(student: TutoringStudent, date = today()): TutoringLesson {
+  const subjects = student.subjects.length ? student.subjects : ["数学"];
+  return {
+    id: `tut-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    mode: "tutoring",
+    studentId: student.id,
+    sessionNumber: student.completedLessons + 1,
+    date,
+    duration: "2 小时",
+    subjectEntries: subjects.map(blankSubjectEntry),
+    careNote: "",
     teacherMemo: "",
     text: "",
     status: "未记录",
@@ -107,33 +129,33 @@ export function blankLesson(student: TutoringStudent, date = today()): TutoringL
 export function initialTutoringData(): TutoringData {
   const now = new Date().toISOString();
   return {
-    version: 1,
+    version: 2,
     students: [
       {
         id: "tut-s1",
         name: "林小满",
-        grade: "三年级",
-        subject: "数学",
+        grade: "四年级",
+        subjects: ["语文", "英语"],
         totalLessons: 20,
-        completedLessons: 6,
+        completedLessons: 15,
         active: true,
       },
       {
         id: "tut-s2",
         name: "陈一诺",
-        grade: "五年级",
-        subject: "英语",
+        grade: "三年级",
+        subjects: ["数学"],
         totalLessons: 16,
-        completedLessons: 4,
+        completedLessons: 5,
         active: true,
       },
       {
         id: "tut-s3",
         name: "周予安",
         grade: "初一",
-        subject: "数学",
+        subjects: ["数学", "英语"],
         totalLessons: 24,
-        completedLessons: 9,
+        completedLessons: 8,
         active: true,
       },
     ],
@@ -142,17 +164,32 @@ export function initialTutoringData(): TutoringData {
         id: "tut-l1",
         mode: "tutoring",
         studentId: "tut-s1",
-        date: "2026-11-22",
-        subject: "数学",
+        sessionNumber: 15,
+        date: "2026-11-23",
         duration: "2 小时",
-        topic: "两位数乘两位数笔算",
-        mastery: "基本掌握，需巩固",
-        highlights: ["专注度高", "思路清晰"],
-        focusAreas: ["计算易错漏"],
-        detail: "第 4 题进位漏加，带着拆解步骤后自己独立重做对了。",
-        homework: "明天把错题本上的 2 道进位题再做一遍，约 10 分钟。",
-        teacherMemo: "下节课先花 5 分钟抽查 2 道连续进位乘法，再进入两步应用题。",
-        text: "小满家长您好，今天数学课主要学习了「两位数乘两位数笔算」，小满专注度高、思路清晰。\n\n掌握情况：基本掌握，需巩固。第 4 题进位漏加，带着拆解步骤后自己独立重做对了。\n\n课后巩固：明天把错题本上的 2 道进位题再做一遍，约 10 分钟。",
+        subjectEntries: [
+          {
+            subject: "语文",
+            topic: "阅读理解训练",
+            mastery: "基本掌握，需巩固",
+            highlights: ["能独立找答题线索"],
+            focusAreas: ["语言表达与答案组织待加强"],
+            detail: "能够独立从文章中找到答题线索，但组织成完整准确的句子时还需要一点引导。",
+            advice: "平时可以多读课外书或看适合年龄的电影，看完后试着复述故事内容、人物特点和自己的想法，慢慢锻炼语言组织能力。",
+          },
+          {
+            subject: "英语",
+            topic: "听写第五单元单词并预习第六单元新词",
+            mastery: "表现不错，已掌握",
+            highlights: ["专注度高"],
+            focusAreas: [],
+            detail: "整体掌握情况不错，新词跟读也比较顺。",
+            advice: "后面课上也会适当安排滚动复习，帮助把单词记得更牢固。",
+          },
+        ],
+        careNote: "上课时有点流鼻涕，不知道是不是有些着凉，今晚可以留意一下孩子的状态，注意休息、适当补充水分。",
+        teacherMemo: "下节课先抽查第六单元新词，语文阅读重点练「先口头说完整句、再落笔写答案」。",
+        text: "小满第15次辅导反馈\n\n家长您好！今天主要带小满进行了语文阅读理解训练和英语听写第五单元单词并预习第六单元新词。\n\n语文方面：\n今天小满在阅读理解训练上有不错的表现，能独立找答题线索，说明正在慢慢摸清解题思路。能够独立从文章中找到答题线索，但组织成完整准确的句子时还需要一点引导。目前还需要加强的是语言表达与答案组织，后续课上我会继续引导把找到的线索整理成完整的答案。\n平时可以多读课外书或看适合年龄的电影，看完后试着复述故事内容、人物特点和自己的想法，慢慢锻炼语言组织能力。\n\n英语方面：\n今天进行了听写第五单元单词并预习第六单元新词，小满全程专注度高，整体掌握情况不错，新词跟读也比较顺。后面课上也会适当安排滚动复习，帮助把单词记得更牢固。\n\n另外提醒一下：\n上课时有点流鼻涕，不知道是不是有些着凉，今晚可以留意一下孩子的状态，注意休息、适当补充水分。\n\n总体来说，今天小满的学习表现很不错，尤其是语文能独立找答题线索，值得肯定！接下来我们继续把语言表达与答案组织练起来，争取不仅能找到答案，也能说清楚、写完整。",
         status: "已发送",
         copiedAt: now,
         sentAt: now,
@@ -162,20 +199,26 @@ export function initialTutoringData(): TutoringData {
         id: "tut-l2",
         mode: "tutoring",
         studentId: "tut-s2",
-        date: "2026-11-23",
-        subject: "英语",
-        duration: "1.5 小时",
-        topic: "一般过去时动词变形与短文朗读",
-        mastery: "基本掌握，需巩固",
-        highlights: ["愿意主动提问", "订正认真"],
-        focusAreas: ["概念易混淆"],
-        detail: "不规则动词过去式（go/went、buy/bought）容易混，整理了对比卡片后能自己区分。",
-        homework: "睡前跟读今天标出的 6 个不规则动词两遍。",
-        teacherMemo: "下节课听写本周 6 个不规则动词，再结合看图造句练一般过去时。",
-        text: "一诺家长您好，今天英语课主要学习了「一般过去时动词变形与短文朗读」，一诺愿意主动提问、订正认真。\n\n掌握情况：基本掌握，需巩固。不规则动词过去式（go/went、buy/bought）容易混，整理了对比卡片后能自己区分。\n\n课后巩固：睡前跟读今天标出的 6 个不规则动词两遍。",
-        status: "已发送",
-        copiedAt: now,
-        sentAt: now,
+        sessionNumber: 5,
+        date: "2026-11-24",
+        duration: "2 小时",
+        subjectEntries: [
+          {
+            subject: "数学",
+            topic: "两位数乘两位数笔算",
+            mastery: "基本掌握，需巩固",
+            highlights: ["专注度高", "思路清晰"],
+            focusAreas: ["计算易错漏"],
+            detail: "第 4 题连续进位时漏加了进位数字，带着拆解步骤后自己独立重做对了。",
+            advice: "明天把错题本上的 2 道进位题重新独立做一遍，大约 10 分钟，重点是放慢速度把进位标清楚。",
+          },
+        ],
+        careNote: "",
+        teacherMemo: "下节课先花 5 分钟抽查 2 道连续进位乘法，再进入两步应用题。",
+        text: "",
+        status: "未记录",
+        copiedAt: null,
+        sentAt: null,
         updatedAt: now,
       },
     ],
@@ -194,7 +237,7 @@ export function loadTutoringData(): TutoringData {
     const parsed = JSON.parse(raw) as TutoringData;
     if (
       !parsed ||
-      parsed.version !== 1 ||
+      parsed.version !== 2 ||
       !Array.isArray(parsed.students) ||
       !Array.isArray(parsed.lessons)
     ) {

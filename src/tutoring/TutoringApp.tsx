@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  HeartHandshake,
   History,
   Lock,
   MessageCircle,
@@ -19,16 +20,20 @@ import { forwardToWeChat } from "../wechat-share";
 import { timeLabel } from "../ui/Common";
 import {
   blankLesson,
+  blankSubjectEntry,
+  CARE_QUICK_NOTES,
   FOCUS_TAGS,
   HIGHLIGHT_TAGS,
   latestMemoForStudent,
   loadTutoringData,
   MASTERY_LEVELS,
   saveTutoringData,
+  TUTORING_STORAGE,
   TUTORING_SUBJECTS,
   type TutoringData,
   type TutoringLesson,
   type TutoringStudent,
+  type TutoringSubjectEntry,
 } from "./domain";
 import { createTutoringFeedback } from "./feedback";
 
@@ -42,8 +47,8 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
   const [historyStudentId, setHistoryStudentId] = useState<string>("all");
   const [addingStudent, setAddingStudent] = useState(false);
   const [newName, setNewName] = useState("");
-  const [newGrade, setNewGrade] = useState("三年级");
-  const [newSubject, setNewSubject] = useState("数学");
+  const [newGrade, setNewGrade] = useState("四年级");
+  const [newSubjects, setNewSubjects] = useState<string[]>(["语文", "英语"]);
   const [newTotal, setNewTotal] = useState("20");
 
   const persist = (next: TutoringData) => {
@@ -67,6 +72,38 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
       ...data,
       lessons: data.lessons.map((l) => (l.id === updated.id ? updated : l)),
     });
+  };
+
+  const updateSubjectEntry = (
+    subject: string,
+    patch: Partial<TutoringSubjectEntry>,
+  ) => {
+    if (!activeLesson) return;
+    updateLesson({
+      subjectEntries: activeLesson.subjectEntries.map((entry) =>
+        entry.subject === subject ? { ...entry, ...patch } : entry,
+      ),
+    });
+  };
+
+  const toggleLessonSubject = (subject: string) => {
+    if (!activeLesson) return;
+    const exists = activeLesson.subjectEntries.some((e) => e.subject === subject);
+    if (exists) {
+      if (activeLesson.subjectEntries.length <= 1) {
+        notify("至少保留一个辅导科目");
+        return;
+      }
+      updateLesson({
+        subjectEntries: activeLesson.subjectEntries.filter(
+          (e) => e.subject !== subject,
+        ),
+      });
+    } else {
+      updateLesson({
+        subjectEntries: [...activeLesson.subjectEntries, blankSubjectEntry(subject)],
+      });
+    }
   };
 
   const startNewLesson = (student: TutoringStudent) => {
@@ -152,7 +189,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
             : s,
         );
     persist({ ...data, lessons: nextLessons, students: nextStudents });
-    notify("已标记本节反馈已发送（课时已自动 +1）");
+    notify("已标记本节反馈已发送（已完成课次 +1）");
   };
 
   const handleUndoSent = () => {
@@ -195,8 +232,8 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
     const created: TutoringStudent = {
       id: `tut-s-${Date.now()}`,
       name: trimmed,
-      grade: newGrade.trim() || "三年级",
-      subject: newSubject,
+      grade: newGrade.trim() || "四年级",
+      subjects: newSubjects.length ? newSubjects : ["数学"],
       totalLessons: Math.max(1, Number(newTotal) || 20),
       completedLessons: 0,
       active: true,
@@ -217,9 +254,14 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
       activeStudent.id,
       activeLesson.id,
     );
-    const toggleTag = (field: "highlights" | "focusAreas", tag: string) => {
-      const current = activeLesson[field];
-      updateLesson({
+
+    const toggleEntryTag = (
+      entry: TutoringSubjectEntry,
+      field: "highlights" | "focusAreas",
+      tag: string,
+    ) => {
+      const current = entry[field];
+      updateSubjectEntry(entry.subject, {
         [field]: current.includes(tag)
           ? current.filter((t) => t !== tag)
           : [...current, tag],
@@ -240,7 +282,8 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
           <div>
             <h1>{activeStudent.name}</h1>
             <span>
-              {activeStudent.grade} · {activeLesson.subject} · {activeLesson.date}
+              {activeStudent.grade} · 第 {activeLesson.sessionNumber} 次辅导 ·{" "}
+              {activeLesson.date}
             </span>
           </div>
           <span className="tutoring-quota-pill">
@@ -253,7 +296,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
           <details className="tutoring-prev-memo" open>
             <summary>
               <BookOpen size={15} />
-              上次课备忘（{prevMemo.date} · 仅老师可见）
+              上次课备忘（第 {prevMemo.sessionNumber} 次 · 仅老师可见）
             </summary>
             <p>{prevMemo.teacherMemo}</p>
           </details>
@@ -298,15 +341,17 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                 <section className="surface record-form tutoring-form">
                   <div className="tutoring-meta-grid">
                     <label className="subject-status-label">
-                      学科
-                      <select
-                        value={activeLesson.subject}
-                        onChange={(e) => updateLesson({ subject: e.target.value })}
-                      >
-                        {TUTORING_SUBJECTS.map((s) => (
-                          <option key={s}>{s}</option>
-                        ))}
-                      </select>
+                      第几次辅导
+                      <input
+                        type="number"
+                        min={1}
+                        value={activeLesson.sessionNumber}
+                        onChange={(e) =>
+                          updateLesson({
+                            sessionNumber: Math.max(1, Number(e.target.value) || 1),
+                          })
+                        }
+                      />
                     </label>
                     <label className="subject-status-label">
                       上课日期
@@ -327,100 +372,195 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                     </label>
                   </div>
 
-                  <label className="subject-note-label">
-                    本节学习主题
-                    <input
-                      type="text"
-                      className="tutoring-topic-input"
-                      placeholder="例如：两位数乘两位数笔算 / 一般过去时"
-                      value={activeLesson.topic}
-                      onChange={(e) => updateLesson({ topic: e.target.value })}
-                    />
-                  </label>
-
                   <div className="tutoring-field-group">
-                    <p className="field-caption">掌握程度</p>
+                    <p className="field-caption">
+                      本节辅导科目 <small>支持单节多科，点选增减</small>
+                    </p>
                     <div className="choices">
-                      {MASTERY_LEVELS.map((level) => (
+                      {TUTORING_SUBJECTS.map((subj) => {
+                        const active = activeLesson.subjectEntries.some(
+                          (e) => e.subject === subj,
+                        );
+                        return (
+                          <button
+                            type="button"
+                            key={subj}
+                            className={active ? "choice chosen" : "choice"}
+                            onClick={() => toggleLessonSubject(subj)}
+                          >
+                            {subj}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {activeLesson.subjectEntries.map((entry) => (
+                    <section
+                      key={entry.subject}
+                      className="surface subject-record-card tutoring-subject-block"
+                    >
+                      <div className="subject-card-heading">
+                        <h2>{entry.subject}方面</h2>
+                        <span>{entry.mastery || "选填掌握度"}</span>
+                      </div>
+
+                      <label className="subject-note-label">
+                        本节内容 / 主题
+                        <input
+                          type="text"
+                          className="tutoring-topic-input"
+                          placeholder={`例如：${entry.subject === "语文" ? "阅读理解训练" : entry.subject === "英语" ? "听写U5单词并预习U6新词" : "两位数乘两位数笔算"}`}
+                          value={entry.topic}
+                          onChange={(e) =>
+                            updateSubjectEntry(entry.subject, {
+                              topic: e.target.value,
+                            })
+                          }
+                        />
+                      </label>
+
+                      <div className="tutoring-field-group">
+                        <p className="field-caption">掌握程度</p>
+                        <div className="choices">
+                          {MASTERY_LEVELS.map((level) => (
+                            <button
+                              type="button"
+                              key={level}
+                              className={
+                                entry.mastery === level ? "choice chosen" : "choice"
+                              }
+                              onClick={() =>
+                                updateSubjectEntry(entry.subject, {
+                                  mastery: entry.mastery === level ? "" : level,
+                                })
+                              }
+                            >
+                              {level}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="tutoring-field-group">
+                        <p className="field-caption">
+                          亮点表现 <small>可多选</small>
+                        </p>
+                        <div className="choices">
+                          {HIGHLIGHT_TAGS.map((tag) => (
+                            <button
+                              type="button"
+                              key={tag}
+                              className={
+                                entry.highlights.includes(tag)
+                                  ? "choice chosen"
+                                  : "choice"
+                              }
+                              onClick={() =>
+                                toggleEntryTag(entry, "highlights", tag)
+                              }
+                            >
+                              {tag}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="tutoring-field-group">
+                        <p className="field-caption">
+                          需加强点 <small>可多选</small>
+                        </p>
+                        <div className="choices">
+                          {FOCUS_TAGS.map((tag) => (
+                            <button
+                              type="button"
+                              key={tag}
+                              className={
+                                entry.focusAreas.includes(tag)
+                                  ? "choice chosen"
+                                  : "choice"
+                              }
+                              onClick={() =>
+                                toggleEntryTag(entry, "focusAreas", tag)
+                              }
+                            >
+                              {tag}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <label className="subject-note-label">
+                        具体表现 / 课上情况 <small>选填</small>
+                        <textarea
+                          placeholder="写一两句具体观察，比如哪里做得好、哪一步卡住以及课上怎么带他理顺的。"
+                          value={entry.detail}
+                          onChange={(e) =>
+                            updateSubjectEntry(entry.subject, {
+                              detail: e.target.value,
+                            })
+                          }
+                        />
+                      </label>
+
+                      <label className="subject-note-label">
+                        平时建议 / 课后巩固 <small>选填</small>
+                        <textarea
+                          placeholder="如：平时多读课外书并试着复述故事，或明天重做错题本上 2 道题。"
+                          value={entry.advice}
+                          onChange={(e) =>
+                            updateSubjectEntry(entry.subject, {
+                              advice: e.target.value,
+                            })
+                          }
+                        />
+                      </label>
+                    </section>
+                  ))}
+
+                  <section className="surface subject-record-card tutoring-care-card">
+                    <div className="subject-card-heading">
+                      <h2>
+                        <HeartHandshake
+                          size={16}
+                          style={{ verticalAlign: "-2px", marginRight: 6 }}
+                        />
+                        另外提醒（身体 / 状态关怀）
+                      </h2>
+                      <span>选填</span>
+                    </div>
+                    <div className="choices">
+                      {CARE_QUICK_NOTES.map((snippet, idx) => (
                         <button
                           type="button"
-                          key={level}
+                          key={idx}
                           className={
-                            activeLesson.mastery === level ? "choice chosen" : "choice"
+                            activeLesson.careNote === snippet
+                              ? "choice chosen"
+                              : "choice"
                           }
                           onClick={() =>
                             updateLesson({
-                              mastery: activeLesson.mastery === level ? "" : level,
+                              careNote:
+                                activeLesson.careNote === snippet ? "" : snippet,
                             })
                           }
                         >
-                          {level}
+                          {idx === 0
+                            ? "流鼻涕 / 留意着凉"
+                            : idx === 1
+                              ? "略显疲惫 / 早点休息"
+                              : "精神状态饱满"}
                         </button>
                       ))}
                     </div>
-                  </div>
-
-                  <div className="tutoring-field-group">
-                    <p className="field-caption">
-                      课堂亮点 <small>可多选</small>
-                    </p>
-                    <div className="choices">
-                      {HIGHLIGHT_TAGS.map((tag) => (
-                        <button
-                          type="button"
-                          key={tag}
-                          className={
-                            activeLesson.highlights.includes(tag)
-                              ? "choice chosen"
-                              : "choice"
-                          }
-                          onClick={() => toggleTag("highlights", tag)}
-                        >
-                          {tag}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="tutoring-field-group">
-                    <p className="field-caption">
-                      需关注卡点 <small>可多选</small>
-                    </p>
-                    <div className="choices">
-                      {FOCUS_TAGS.map((tag) => (
-                        <button
-                          type="button"
-                          key={tag}
-                          className={
-                            activeLesson.focusAreas.includes(tag)
-                              ? "choice chosen"
-                              : "choice"
-                          }
-                          onClick={() => toggleTag("focusAreas", tag)}
-                        >
-                          {tag}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <label className="subject-note-label">
-                    具体例题 / 课堂细节 <small>选填</small>
                     <textarea
-                      placeholder="记一道典型错题或具体表现，家长会更有体感。"
-                      value={activeLesson.detail}
-                      onChange={(e) => updateLesson({ detail: e.target.value })}
+                      className="tutoring-care-textarea"
+                      placeholder="例如：今天上课时发现孩子有点流鼻涕，今晚可以留意休息、多喝水。"
+                      value={activeLesson.careNote}
+                      onChange={(e) => updateLesson({ careNote: e.target.value })}
                     />
-                  </label>
-
-                  <label className="subject-note-label">
-                    课后巩固建议 <small>选填，留空不硬凑</small>
-                    <textarea
-                      placeholder="例如：错题本上 2 道进位题明天重做一遍，约 10 分钟。"
-                      value={activeLesson.homework}
-                      onChange={(e) => updateLesson({ homework: e.target.value })}
-                    />
-                  </label>
+                  </section>
 
                   <details className="tutoring-private-memo">
                     <summary>
@@ -445,14 +585,18 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                 >
                   生成家长反馈
                 </button>
-                <p>Demo 使用本地规则模板，老师内部备忘与课时不会发给家长</p>
+                <p>默认生成详细温暖版；老师内部备忘与剩余课时绝不发给家长</p>
               </div>
             </div>
 
             <aside className="desktop-draft-preview surface">
               <div className="preview-heading">
                 <h2>反馈预览</h2>
-                <span className="draft-source-pill">家教模板</span>
+                <span className="draft-source-pill">
+                  {activeLesson.text
+                    ? `约 ${activeLesson.text.replace(/\s+/g, "").length} 字`
+                    : "家教模板"}
+                </span>
               </div>
               <p className="muted">
                 {activeLesson.copiedAt && !locked
@@ -500,13 +644,17 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
               <div className="section-heading">
                 <div className="review-title-group">
                   <h2>{locked ? "已发送反馈" : "复制与发送"}</h2>
-                  <span className="draft-source-pill">家教模板</span>
+                  <span className="draft-source-pill">
+                    {activeLesson.text
+                      ? `约 ${activeLesson.text.replace(/\s+/g, "").length} 字`
+                      : "家教模板"}
+                  </span>
                 </div>
                 <span>可直接编辑</span>
               </div>
               <fieldset disabled={locked}>
                 <textarea
-                  className="feedback-text"
+                  className="feedback-text tutoring-feedback-text"
                   aria-label="家教反馈文案"
                   value={activeLesson.text}
                   placeholder="可返回上一页生成草稿，或直接编写反馈。"
@@ -553,8 +701,8 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                             generateDraft(data.settings.style, nextLen, data.settings.emoji);
                           }}
                         >
-                          <option value="简短">简短反馈</option>
-                          <option value="详细">详细反馈</option>
+                          <option value="详细">详细温暖版（推荐）</option>
+                          <option value="简短">精简版</option>
                         </select>
                       </label>
                       <label>
@@ -684,6 +832,9 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
         <div className="tutoring-history-list">
           {filtered.map((l) => {
             const stu = data.students.find((s) => s.id === l.studentId);
+            const subjectsSummary = l.subjectEntries
+              .map((e) => (e.topic ? `${e.subject}（${e.topic}）` : e.subject))
+              .join(" · ");
             return (
               <section key={l.id} className="surface tutoring-history-card">
                 <div className="tutoring-card-top">
@@ -691,25 +842,19 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                     <strong>{stu?.name || "未知学员"}</strong>
                     <span className="muted">
                       {" "}
-                      · {l.subject} · {l.date}
+                      · 第 {l.sessionNumber} 次 · {l.date}
                     </span>
                   </div>
                   <span className={`badge badge-${l.status}`}>{l.status}</span>
                 </div>
-                <p className="tutoring-topic-line">
-                  主题：{l.topic || "未填写主题"}
-                  {l.mastery ? `（${l.mastery}）` : ""}
-                </p>
+                <p className="tutoring-topic-line">{subjectsSummary || "未填写内容"}</p>
                 {l.text && <p className="tutoring-preview-snippet">{l.text}</p>}
                 {l.teacherMemo && (
                   <p className="tutoring-memo-chip">
                     <Lock size={12} /> 老师备忘：{l.teacherMemo}
                   </p>
                 )}
-                <button
-                  className="text-button"
-                  onClick={() => openLesson(l)}
-                >
+                <button className="text-button" onClick={() => openLesson(l)}>
                   打开查看 / 编辑 <ChevronRight size={14} />
                 </button>
               </section>
@@ -727,7 +872,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
         <span className="draft-source-pill">独立 Demo · 未同步 GitHub</span>
       </div>
       <p className="xiaofu-intro">
-        一对一课后 2 分钟整理反馈，备课备忘与课时仅自己可见
+        支持单节多科辅导、第 X 次辅导标题与生活关怀提醒；备课备忘与剩余课时仅自己可见
       </p>
 
       <div className="xiaofu-stats" aria-label="家教概览">
@@ -787,17 +932,6 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
               />
             </label>
             <label className="subject-status-label">
-              主修学科
-              <select
-                value={newSubject}
-                onChange={(e) => setNewSubject(e.target.value)}
-              >
-                {TUTORING_SUBJECTS.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-            <label className="subject-status-label">
               总课时（节）
               <input
                 type="number"
@@ -806,6 +940,27 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                 onChange={(e) => setNewTotal(e.target.value)}
               />
             </label>
+          </div>
+          <div className="tutoring-field-group">
+            <p className="field-caption">常辅导科目（可多选）</p>
+            <div className="choices">
+              {TUTORING_SUBJECTS.map((subj) => (
+                <button
+                  type="button"
+                  key={subj}
+                  className={newSubjects.includes(subj) ? "choice chosen" : "choice"}
+                  onClick={() =>
+                    setNewSubjects((prev) =>
+                      prev.includes(subj)
+                        ? prev.filter((x) => x !== subj)
+                        : [...prev, subj],
+                    )
+                  }
+                >
+                  {subj}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="draft-actions">
             <button className="primary" onClick={handleAddStudent}>
@@ -831,7 +986,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                   <div>
                     <strong>{s.name}</strong>
                     <div className="muted">
-                      {s.grade} · {s.subject}
+                      {s.grade} · {s.subjects.join(" / ")}
                     </div>
                   </div>
                 </div>
@@ -847,11 +1002,8 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                 <p className="muted tutoring-empty-memo">暂无上次备忘，点下方开始记课</p>
               )}
               <div className="tutoring-card-actions">
-                <button
-                  className="primary"
-                  onClick={() => startNewLesson(s)}
-                >
-                  记一节课
+                <button className="primary" onClick={() => startNewLesson(s)}>
+                  记第 {s.completedLessons + 1} 次课
                 </button>
                 <button
                   className="secondary"
@@ -869,7 +1021,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
       </section>
 
       <p className="footnote">
-        <Check size={14} /> 独立本机 Demo 存储（tutoring-desk-demo-v1），不影响晚托数据
+        <Check size={14} /> 独立本机 Demo 存储（{TUTORING_STORAGE}），不影响晚托数据
       </p>
     </div>
   );

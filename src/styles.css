@@ -2337,3 +2337,6 @@ body { background:var(--page); color:var(--text); }
 .tutoring-history-list { display:flex; flex-direction:column; gap:12px; }
 .tutoring-topic-line { margin:0; font-size:14px; font-weight:500; }
 .tutoring-preview-snippet { margin:0; white-space:pre-wrap; font-size:13.5px; line-height:1.75; color:var(--secondary); padding:10px 12px; border-radius:10px; background:var(--surface-subtle); }
+.tutoring-subject-block, .tutoring-care-card { display:flex; flex-direction:column; gap:14px; }
+.tutoring-care-textarea { width:100%; min-height:76px; padding:10px 12px; border-radius:10px; background:var(--surface-subtle); border:1px solid var(--line); color:var(--text); line-height:1.7; resize:vertical; }
+.tutoring-feedback-text { min-height:300px !important; }
