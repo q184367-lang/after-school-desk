@@ -1,8 +1,11 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { STORAGE } from "../src/domain";
 import {
+  bootTutoringData,
   initialTutoringData,
   latestMemoForStudent,
+  saveTutoringData,
   TUTORING_STORAGE,
 } from "../src/tutoring/domain";
 import { createTutoringFeedback } from "../src/tutoring/feedback";
@@ -69,5 +72,24 @@ describe("家教工作台 Demo（多科 + 温暖长反馈）", () => {
     const data = initialTutoringData();
     const memo = latestMemoForStudent(data.lessons, "tut-s1");
     expect(memo?.teacherMemo).toContain("第六单元新词");
+  });
+
+  it("损坏存储进入只读保护且保留原数据，跨标签页外部修改触发冲突拦截", () => {
+    localStorage.setItem(TUTORING_STORAGE, "{broken-json");
+    const broken = bootTutoringData();
+    expect(broken.readOnly).toBe(true);
+    expect(localStorage.getItem(TUTORING_STORAGE)).toBe("{broken-json");
+
+    localStorage.removeItem(TUTORING_STORAGE);
+    const clean = initialTutoringData();
+    const first = saveTutoringData(clean, null);
+    expect(first.ok).toBe(true);
+
+    // Simulate external tab write
+    localStorage.setItem(TUTORING_STORAGE, JSON.stringify({ ...clean, settings: { ...clean.settings, emoji: true } }));
+    const staleWrite = saveTutoringData(clean, first.raw);
+    expect(staleWrite.ok).toBe(false);
+    expect(staleWrite.conflict).toBe(true);
+    localStorage.removeItem(TUTORING_STORAGE);
   });
 });

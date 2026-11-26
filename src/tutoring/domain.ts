@@ -230,31 +230,78 @@ export function initialTutoringData(): TutoringData {
   };
 }
 
-export function loadTutoringData(): TutoringData {
+export function validTutoringData(value: unknown): value is TutoringData {
+  if (!value || typeof value !== "object") return false;
+  const v = value as TutoringData;
+  return (
+    v.version === 2 &&
+    Array.isArray(v.students) &&
+    v.students.every(
+      (s) =>
+        s &&
+        typeof s.id === "string" &&
+        typeof s.name === "string" &&
+        Array.isArray(s.subjects),
+    ) &&
+    Array.isArray(v.lessons) &&
+    v.lessons.every(
+      (l) =>
+        l &&
+        l.mode === "tutoring" &&
+        typeof l.id === "string" &&
+        typeof l.studentId === "string" &&
+        Array.isArray(l.subjectEntries),
+    ) &&
+    !!v.settings &&
+    ["自然亲切", "简洁专业", "温和鼓励"].includes(v.settings.style)
+  );
+}
+
+export function bootTutoringData(): {
+  data: TutoringData;
+  raw: string | null;
+  error: string;
+  readOnly: boolean;
+} {
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(TUTORING_STORAGE);
-    if (!raw) return initialTutoringData();
-    const parsed = JSON.parse(raw) as TutoringData;
-    if (
-      !parsed ||
-      parsed.version !== 2 ||
-      !Array.isArray(parsed.students) ||
-      !Array.isArray(parsed.lessons)
-    ) {
-      return initialTutoringData();
+    raw = localStorage.getItem(TUTORING_STORAGE);
+    if (!raw) {
+      return { data: initialTutoringData(), raw: null, error: "", readOnly: false };
     }
-    return parsed;
+    const parsed = JSON.parse(raw);
+    if (!validTutoringData(parsed)) throw Error("Invalid tutoring data");
+    return { data: parsed, raw, error: "", readOnly: false };
   } catch {
-    return initialTutoringData();
+    return {
+      data: initialTutoringData(),
+      raw,
+      error: "家教本机数据无法读取，已进入只读保护以免覆盖原数据，请先导出备份。",
+      readOnly: true,
+    };
   }
 }
 
-export function saveTutoringData(data: TutoringData): boolean {
+export function loadTutoringData(): TutoringData {
+  return bootTutoringData().data;
+}
+
+export function saveTutoringData(
+  data: TutoringData,
+  expectedSnapshot?: string | null,
+): { ok: boolean; raw?: string; conflict?: boolean } {
   try {
-    localStorage.setItem(TUTORING_STORAGE, JSON.stringify(data));
-    return true;
+    if (
+      expectedSnapshot !== undefined &&
+      localStorage.getItem(TUTORING_STORAGE) !== expectedSnapshot
+    ) {
+      return { ok: false, conflict: true };
+    }
+    const raw = JSON.stringify(data);
+    localStorage.setItem(TUTORING_STORAGE, raw);
+    return { ok: true, raw };
   } catch {
-    return false;
+    return { ok: false };
   }
 }
 

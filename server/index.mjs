@@ -1,6 +1,7 @@
 import { installInternal } from "./internal.mjs";
 import { installWeekly } from "./weekly.mjs";
 import { generateDaily, aiConfiguration } from "./ai.mjs";
+import { generateSiteWeekly } from "./site-weekly.mjs";
 import { allowRequest, clientIp } from "./rate-limit.mjs";
 import express from "express";
 import { timingSafeEqual } from "node:crypto";
@@ -91,6 +92,33 @@ export function createApp(options = {}) {
     )
       return res.status(401).json({ error: "服务访问口令不正确" });
     const result = await generateDaily(req.body, process.env);
+    return res.status(result.status).json(result.body);
+  });
+  app.post("/api/site-weekly", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (
+      !allowRequest(
+        clientIp(req.headers, {
+          trustForwarded: process.env.TRUST_PROXY === "true",
+          socketAddress: req.socket?.remoteAddress || "",
+        }),
+      )
+    )
+      return res
+        .status(429)
+        .json({ code: "RATE_LIMITED", error: "操作较频繁，请稍后重试" });
+    const token = process.env.AI_ACCESS_TOKEN;
+    if (!token || !aiConfiguration(process.env))
+      return res.status(503).json({ error: "AI 服务未配置" });
+    const supplied = Buffer.from(req.get("Authorization") || "");
+    const expected = Buffer.from(`Bearer ${token}`);
+    if (
+      !(supplied.length === 0 && localSessionAuthorized(req, token)) &&
+      (supplied.length !== expected.length ||
+        !timingSafeEqual(supplied, expected))
+    )
+      return res.status(401).json({ error: "服务访问口令不正确" });
+    const result = await generateSiteWeekly(req.body, process.env);
     return res.status(result.status).json(result.body);
   });
   app.use("/api", (_req, res) => res.status(404).json({ error: "接口不存在" }));

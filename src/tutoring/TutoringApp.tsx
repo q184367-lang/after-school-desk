@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   Check,
@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   HeartHandshake,
   History,
   Lock,
@@ -21,11 +22,11 @@ import { timeLabel } from "../ui/Common";
 import {
   blankLesson,
   blankSubjectEntry,
+  bootTutoringData,
   CARE_QUICK_NOTES,
   FOCUS_TAGS,
   HIGHLIGHT_TAGS,
   latestMemoForStudent,
-  loadTutoringData,
   MASTERY_LEVELS,
   saveTutoringData,
   TUTORING_STORAGE,
@@ -40,7 +41,11 @@ import { createTutoringFeedback } from "./feedback";
 type View = "home" | "lesson" | "history";
 
 export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
-  const [data, setData] = useState<TutoringData>(loadTutoringData);
+  const [startup] = useState(bootTutoringData);
+  const [data, setData] = useState<TutoringData>(startup.data);
+  const [storageError, setStorageError] = useState(startup.error);
+  const [readOnly, setReadOnly] = useState(startup.readOnly);
+  const snapshot = useRef<string | null>(startup.raw);
   const [view, setView] = useState<View>("home");
   const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
   const [stage, setStage] = useState<"record" | "review">("record");
@@ -51,9 +56,70 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
   const [newSubjects, setNewSubjects] = useState<string[]>(["语文", "英语"]);
   const [newTotal, setNewTotal] = useState("20");
 
-  const persist = (next: TutoringData) => {
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== TUTORING_STORAGE) return;
+      const next = bootTutoringData();
+      if (next.readOnly) {
+        setReadOnly(true);
+        setStorageError(next.error);
+      } else {
+        snapshot.current = next.raw;
+        setReadOnly(false);
+        setStorageError("");
+        setData(next.data);
+        notify("已同步其他标签页的家教记录");
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [notify]);
+
+  const persist = (next: TutoringData): boolean => {
+    if (readOnly) {
+      setStorageError("当前处于只读保护状态，请先导出备份。");
+      return false;
+    }
+    const result = saveTutoringData(next, snapshot.current);
+    if (result.conflict) {
+      const fresh = bootTutoringData();
+      if (fresh.readOnly) {
+        setReadOnly(true);
+        setStorageError(fresh.error);
+      } else {
+        snapshot.current = fresh.raw;
+        setData(fresh.data);
+        setStorageError("其他标签页已更新家教数据，本次修改未保存，请核对后重试。");
+      }
+      return false;
+    }
+    if (!result.ok) {
+      setStorageError("保存失败，请检查浏览器存储空间。");
+      return false;
+    }
+    snapshot.current = result.raw ?? null;
+    setStorageError("");
     setData(next);
-    saveTutoringData(next);
+    return true;
+  };
+
+  const exportBackup = () => {
+    try {
+      const raw = readOnly
+        ? localStorage.getItem(TUTORING_STORAGE)
+        : JSON.stringify(data, null, 2);
+      const url = URL.createObjectURL(
+        new Blob([raw || ""], { type: "application/json" }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `家教备份-${today()}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      notify("已导出家教完整数据备份（含内部备忘，请勿发给家长）");
+    } catch {
+      notify("导出失败，请检查浏览器权限");
+    }
   };
 
   const activeLesson = data.lessons.find((l) => l.id === activeLessonId) || null;
@@ -888,8 +954,14 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
         </div>
       </div>
 
+      {storageError && (
+        <div className="save-error" role="alert">
+          <span>{storageError}</span>
+          <button onClick={exportBackup}>导出备份</button>
+        </div>
+      )}
       <div className="growth-entry-links">
-        <button onClick={() => setAddingStudent((v) => !v)}>
+        <button disabled={readOnly} onClick={() => setAddingStudent((v) => !v)}>
           <span>
             <Plus size={15} style={{ verticalAlign: "-2px", marginRight: 4 }} />
             添加家教学员
@@ -905,6 +977,13 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
           <span>
             <History size={15} style={{ verticalAlign: "-2px", marginRight: 4 }} />
             全部历史课次
+          </span>
+          <ChevronRight size={15} />
+        </button>
+        <button onClick={exportBackup}>
+          <span>
+            <Download size={15} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+            导出备份 JSON
           </span>
           <ChevronRight size={15} />
         </button>

@@ -233,7 +233,7 @@ export async function generateDaily(input, env) {
         context.record.event?.includes(s.name),
     )
     .map((s) => s.name);
-  const layout = `本次允许谈及的科目仅有：${allowedSubjects.join("、") || "无（不输出任何科目）"}。其他科目省略；少量事实可自然成段，多科内容较多再分行。只输出有事实的正文和可选的一句建议，问候可省略。`;
+  const layout = `本次允许谈及的科目仅有：${allowedSubjects.join("、") || "无（不输出任何科目）"}。其他科目省略；涉及具体学科记录时按“语文：… / 数学：… / 英语：…”每科独立一行（科目间单换行，开场、分科与建议三大块间空一行）。只输出有事实的正文和可选的一句建议，问候可省略。`;
   const config = aiConfiguration(env);
   if (!config)
     return failure(503, "AI_NOT_CONFIGURED", "AI 未配置，请使用基础模板");

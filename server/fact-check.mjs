@@ -91,10 +91,7 @@ const SUBJECTS = [
 export function normalizeSubjectHeadings(text) {
   return text.replace(
     /^[ \t]*(?:[📖🔢🔤]\uFE0F?[ \t]*)?(语文|数学|英语)[ \t]*[:：][ \t]*/gmu,
-    (_, subject) => {
-      const index = SUBJECTS.findIndex(([name]) => name === subject);
-      return SUBJECT_ICONS[index] + " " + subject + "：";
-    },
+    "$1：",
   );
 }
 
