@@ -1,3 +1,4 @@
+import { DesktopPreviewCard } from "./DesktopPreviewCard";
 import { forwardToWeChat } from "../wechat-share";
 import { parentReviewNotes } from "../subject-record";
 import { recentFeedbackSources } from "../recent-context";
@@ -670,80 +671,24 @@ export function Editor({
               <p>点击后立即使用 AI 生成，生成不代表已发送</p>
             </div>
           </div>
-          <aside className="desktop-draft-preview surface">
-            <div className="preview-heading">
-              <h2>反馈预览</h2>
-              {f.draftSource && (
-                <span className="draft-source-pill">
-                  {f.draftSource === "ai" ? "AI 生成" : "本地模板"}
-                </span>
-              )}
-            </div>
-            <p className="muted">
-              {stale
-                ? "记录已更新，当前文案需重新生成或修改。"
-                : f.copiedAt && !locked
-                  ? "已复制 · 尚未确认发送"
-                  : "生成后核对，实际发送后手动标记。"}
-            </p>
-            <p className={`desktop-preview-text ${!f.text ? "is-empty" : ""}`}>
-              {f.text || "填写左侧记录后点击 AI 生成反馈。"}
-            </p>
-            {f.text && (
-              <div className="desktop-preview-actions">
-                <div className="desktop-preview-copy-row">
-                  <button
-                    className="secondary wide"
-                    disabled={!f.text.trim() || stale || busy}
-                    onClick={copy}
-                  >
-                    <Copy size={16} />
-                    {f.copiedAt ? "再次复制" : "复制反馈"}
-                  </button>
-                  <button
-                    className="wechat-share-btn wide"
-                    disabled={!f.text.trim() || stale || busy}
-                    onClick={() => void shareToWeChat()}
-                  >
-                    <MessageCircle size={16} />
-                    转发到微信
-                  </button>
-                </div>
-                {!locked ? (
-                  <button
-                    className="primary wide"
-                    disabled={!f.text.trim() || stale || busy || readOnly}
-                    onClick={markAndNext}
-                  >
-                    标记已发送并下一位
-                  </button>
-                ) : (
-                  <button
-                    className="primary wide"
-                    disabled={index >= roster.length - 1}
-                    onClick={() => move(1)}
-                  >
-                    处理下一位学生
-                  </button>
-                )}
-                <button
-                  className="text-button preview-edit-link"
-                  onClick={() => {
-                    if (confirmLeave()) setStage("review");
-                  }}
-                >
-                  编辑与复制反馈
-                </button>
-                {!locked && (
-                  <p className="preview-next-hint">
-                    {nextPending
-                      ? `复制不代表已发送 · 下一位：${nextPending.name}`
-                      : "复制不代表已发送 · 标记后返回今日工作台"}
-                  </p>
-                )}
-              </div>
-            )}
-          </aside>
+          <DesktopPreviewCard
+            f={f}
+            stale={stale}
+            locked={locked}
+            busy={busy}
+            readOnly={readOnly}
+            canMoveNext={index < roster.length - 1}
+            nextPending={nextPending}
+            onEditText={(text) => editText(text)}
+            onPolish={() => void polish()}
+            onCopy={() => void copy()}
+            onShareWeChat={() => void shareToWeChat()}
+            onMarkAndNext={markAndNext}
+            onMoveNext={() => move(1)}
+            onOpenReviewStage={() => {
+              if (confirmLeave()) setStage("review");
+            }}
+          />
         </div>
       )}
       {stage === "review" && (

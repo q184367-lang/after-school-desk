@@ -312,6 +312,8 @@ test("AI失败保留原文、保存失败不会进入复制页", async ({ page }
     .locator(".steps")
     .getByRole("button", { name: "填写信息", exact: true })
     .click();
+  await page.getByRole("button", { name: "下一位", exact: true }).click();
+  await page.getByLabel("具体事件").fill("第二位学生未生成草稿的真实观察");
   await page.evaluate(() => {
     Storage.prototype.setItem = () => {
       throw new DOMException("QuotaExceededError");
