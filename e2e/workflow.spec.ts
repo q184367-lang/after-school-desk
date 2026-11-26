@@ -103,7 +103,7 @@ test("填写后直接复制、标记并下一位，无独立审核和勾选", as
   await page
     .getByLabel("具体事件")
     .fill("数学第3题漏看条件，提醒后读题并订正。");
-  await page.getByLabel("数学作业情况").selectOption("已完成");
+  await page.getByRole("button", { name: "数学已完成", exact: true }).click();
   await page.getByLabel("数学具体学习情况").fill("有少量错题，提醒后已订正。");
   await generate(page);
   await expect(page.getByLabel("我已核对事实与待完成事项")).toHaveCount(0);

@@ -1,0 +1,140 @@
+/* Warm Paper · Apple Education Aesthetic (温润纸感 · 苹果教育风) */
+:root:not([data-theme="dark"]) {
+  --page: #f7f6f2;
+  --surface: #ffffff;
+  --surface-subtle: #f2f0ea;
+  --line: #e6e3da;
+  --text: #1d1f23;
+  --secondary: #6b6e75;
+  --blue: #1d6fd6;
+}
+
+:root:not([data-theme="dark"]) .desktop-sidebar {
+  background: #f2f0ea;
+  border-right: 1px solid #e6e3da;
+}
+
+:root:not([data-theme="dark"]) .desktop-sidebar nav button.active {
+  background: #ffffff;
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(29, 31, 35, 0.06);
+}
+
+:root:not([data-theme="dark"]) .surface {
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 10px rgba(29, 31, 35, 0.025);
+}
+
+:root:not([data-theme="dark"]) .topbar,
+:root:not([data-theme="dark"]) .sticky-action,
+:root:not([data-theme="dark"]) .bottom-nav {
+  background: rgba(247, 246, 242, 0.92);
+  backdrop-filter: blur(12px);
+}
+
+:root:not([data-theme="dark"]) .primary {
+  background: #1d6fd6;
+  box-shadow: 0 2px 6px rgba(29, 111, 214, 0.18);
+}
+
+:root:not([data-theme="dark"]) .primary:hover:not(:disabled) {
+  background: #185fb9;
+}
+
+:root:not([data-theme="dark"]) .choice,
+:root:not([data-theme="dark"]) .status-pill {
+  background: #f2f0ea;
+  border-color: #e4e0d5;
+  color: #363940;
+}
+
+:root:not([data-theme="dark"]) .choice.chosen,
+:root:not([data-theme="dark"]) .status-pill.chosen {
+  background: #e7f1fd;
+  border-color: #8ebcf5;
+  color: #1557b0;
+  font-weight: 600;
+}
+
+:root:not([data-theme="dark"]) .review-panel .feedback-text,
+:root:not([data-theme="dark"]) .desktop-preview-textarea {
+  background: #f6f4ee;
+  border-color: #e4e0d6;
+}
+
+:root:not([data-theme="dark"]) .review-panel .feedback-text:focus,
+:root:not([data-theme="dark"]) .desktop-preview-textarea:focus {
+  background: #ffffff;
+  border-color: var(--blue);
+}
+
+:root:not([data-theme="dark"]) .subject-jumps button {
+  background: #ebe8df;
+  color: #363940;
+  border-radius: 999px;
+}
+
+:root:not([data-theme="dark"]) .subject-jumps button:hover {
+  background: #e2dfd4;
+  color: var(--blue);
+}
+
+/* Status pills (1-click homework status chips, replacing dropdown) */
+.status-field-group {
+  margin-bottom: 16px;
+}
+
+.status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.status-pill {
+  border-radius: 999px !important;
+  min-height: 38px !important;
+  padding: 6px 14px !important;
+  font-size: 13px;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.subject-record-card .choice {
+  border-radius: 999px;
+  padding: 7px 13px;
+}
+
+/* Editable desktop preview textarea */
+.desktop-preview-textarea {
+  width: 100%;
+  min-height: 210px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 14.5px;
+  line-height: 1.85;
+  resize: vertical;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.desktop-preview-textarea:focus {
+  outline: none;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 14%, transparent);
+}
+
+[data-theme="dark"] .desktop-preview-textarea {
+  background: #1d1f24;
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.desktop-preview-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

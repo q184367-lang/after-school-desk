@@ -445,9 +445,11 @@ it('桌面预览卡片直接提供复制与标记按钮，且遵守过期草稿�
 it('三科学科录入独立保存状态与具体情况，不再出现检查订正表格',async()=>{
  renderEditor('', 'record');
  expect(document.querySelectorAll('.subject-record-card')).toHaveLength(3);
- const select=document.querySelector('[aria-label="语文作业情况"]') as HTMLSelectElement;
- expect(select).not.toBeNull();expect(select.textContent).toContain('没有布置该学科作业');
- await act(async()=>{select.value='没有布置该学科作业';select.dispatchEvent(new Event('change',{bubbles:true}));});
+ const group=document.querySelector('[aria-label="语文作业情况"]')!;
+ expect(group).not.toBeNull();
+ const noHwPill=document.querySelector('[aria-label="语文没有布置该学科作业"]') as HTMLButtonElement;
+ expect(noHwPill).not.toBeNull();
+ await act(async()=>{noHwPill.click();});
  const note=document.querySelector('[aria-label="语文具体学习情况"]') as HTMLTextAreaElement;
  await act(async()=>{const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!;setter.call(note,'阅读时能找到依据');note.dispatchEvent(new Event('input',{bubbles:true}));note.dispatchEvent(new Event('change',{bubbles:true}));});
  const f=Object.values(saved.feedbacks)[0];expect(f.record.subjectChecks?.chinese?.homeworkStatus).toBe('没有布置该学科作业');expect(f.record.subjectChecks?.chinese?.learningNote).toBe('阅读时能找到依据');expect(f.record.subjectChecks?.math?.homeworkStatus).toBeUndefined();

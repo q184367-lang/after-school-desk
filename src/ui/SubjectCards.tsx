@@ -1,7 +1,17 @@
 import { useState } from "react";
 import { subjects, noteGroups } from "../feedback-options";
-import { homeworkStatuses } from "../subject-record";
+import { homeworkStatuses, type HomeworkStatus } from "../subject-record";
 import type { Observation } from "../domain";
+
+const statusShortLabels: Record<HomeworkStatus, string> = {
+  已完成: "已完成",
+  基本完成: "基本完成",
+  未完成: "未完成",
+  没有布置该学科作业: "无作业",
+  作业留在学校: "留校",
+  作业在学校已上交: "校内已交",
+  未核实: "未核实",
+};
 const oppositePairs = [
   ["朗读较流利", "朗读容易漏字"],
   ["背诵已完成", "背诵仍需练习"],
@@ -69,19 +79,37 @@ export function SubjectCards({
               <h2>{s.name}</h2>
               <span>{check?.homeworkStatus || "未记录作业状态"}</span>
             </div>
-            <label className="subject-status-label">
-              作业情况
-              <select
+            <div className="status-field-group">
+              <p className="field-caption">
+                作业情况 <small>点选即存，再点清除</small>
+              </p>
+              <div
+                className="choices status-pills"
+                role="group"
                 aria-label={`${s.name}作业情况`}
-                value={check?.homeworkStatus || ""}
-                onChange={(e) => update("homeworkStatus", e.target.value)}
               >
-                <option value="">请选择（可清除）</option>
-                {homeworkStatuses.map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </select>
-            </label>
+                {homeworkStatuses.map((v) => {
+                  const active = check?.homeworkStatus === v;
+                  return (
+                    <button
+                      type="button"
+                      key={v}
+                      title={v}
+                      aria-label={`${s.name}${v}`}
+                      aria-pressed={active}
+                      className={
+                        active
+                          ? "choice status-pill chosen"
+                          : "choice status-pill"
+                      }
+                      onClick={() => update("homeworkStatus", active ? "" : v)}
+                    >
+                      {statusShortLabels[v]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <p className="field-caption">
               常用反馈 <small>可多选，再点撤销</small>
             </p>

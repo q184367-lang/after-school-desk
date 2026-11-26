@@ -47,14 +47,11 @@ it("连续处理五名虚拟学生：各科保存、复制不发送、手动标�
         .click(),
     );
     for (let i = 0; i < 5; i++) {
-      const select = host.querySelector(
-        '[aria-label="语文作业情况"]',
-      ) as HTMLSelectElement;
-      expect(select).not.toBeNull();
-      await act(async () => {
-        select.value = "已完成";
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      });
+      const donePill = host.querySelector(
+        '[aria-label="语文已完成"]',
+      ) as HTMLButtonElement;
+      expect(donePill).not.toBeNull();
+      await act(async () => donePill.click());
       await act(async () => button("AI 生成反馈").click());
       expect(host.querySelector('[aria-label="反馈文案"]')).not.toBeNull();
       await act(async () => button("复制反馈").click());
