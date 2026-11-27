@@ -3,7 +3,17 @@ import { parentText } from "../src/weekly.ts";
 import { effectiveObservation, homeworkStatuses } from "../src/subject-record.ts";
 import { formatParentText } from "../src/text-format.ts";
 import { chooseAdvice } from "../src/advice-variants.ts";
-import { DAILY_PROMPT, DAILY_TASKS, NATURAL_WRITING, WECHAT_PATTERNS, ADVICE_WRITING, SUBJECT_CONTEXT_RULES } from "./ai-prompt.mjs";
+import {
+  DAILY_PROMPT,
+  DAILY_TASKS,
+  NATURAL_WRITING,
+  WECHAT_PATTERNS,
+  ADVICE_WRITING,
+  SUBJECT_CONTEXT_RULES,
+  STYLE_CONTRACTS,
+  LENGTH_CONTRACTS,
+  OPENING_ROTATIONS,
+} from "./ai-prompt.mjs";
 import {
   dailyFeedbackIssue,
   missingDailyFacts,
@@ -169,7 +179,24 @@ const retryGuidance = {
   fact_or_layout: "核对称呼、科目行格式，移除记录中没有的评价或科目。",
   contradicted_fact: "依据草稿修正与记录相反的陈述和未经记录的评价。",
   missing_checked_fact: "逐项对照 wordingHints，把漏掉的勾选项补齐。missingFacts中列出具体遗漏项和已认可的措辞，须保留其含义；建议类合并表达，不可省略。",
+  style_too_similar: "上次改写与原稿句式过于雷同或混入了非目标语气的词。请在保留全部事实的前提下，严格按“本次目标语气”重写开头、连接方式和建议句式，避免照搬原稿开头。",
 };
+const OPERATION_TEMPERATURE = {
+  generate: 0.35,
+  polish: 0.45,
+  restyle: 0.55,
+};
+const normalizeCompare = (value) =>
+  String(value || "").replace(/[\s，,。！？!?;；：:、]/g, "");
+function styleNeedsRetry(text, context) {
+  if (context.operation !== "restyle" || !context.draft) return false;
+  const before = normalizeCompare(context.draft);
+  const after = normalizeCompare(text);
+  if (before && before === after) return true;
+  if (context.style === "简洁专业" && /(?:不妨|慢慢|哦|呀|呢|啦)/.test(text))
+    return true;
+  return false;
+}
 const correctionPrompt =
   "上次生成的文案未通过核对。referenceDraft仅用于核对观察事实，不是要复制的成品模板。把missingFacts融入正文，requiredLearningNotes原句独立保留，不省略句中的学科或时间词，不改写一遍后又重复抄原句。重试仍须给出针对当天困难的具体建议，依据具体学习情况及suggestionPlan，避开近期已用做法；不能以检查为由取消建议或套用固定模板结尾。全部已选关注项仍须保留，可合并表达。";
 
@@ -248,11 +275,19 @@ export async function generateDaily(input, env) {
   const conflict = evidence && draftConflict(context.draft, context.record);
   if (conflict) return {status: 200, body:{text:context.draft, fallback:true, reason:"DRAFT_CONFLICT", reviewNote:conflict}};
   const {recentFeedbacks: _history, ...today} = context;
+  const openingAngle =
+    OPENING_ROTATIONS[rotation % OPENING_ROTATIONS.length];
+  const avoidOpening =
+    context.draft && context.operation !== "generate"
+      ? context.draft.trim().slice(0, 14)
+      : "";
   const modelInput = {
     ...today,
     wordingHints: dailyWordingHints(context.record),
     suggestionPlan,
     requiredLearningNotes: Object.entries(context.record.subjectChecks || {}).filter(([,check])=>check.learningNote?.trim()).map(([subject,check])=>({subject,text:check.learningNote.trim()})),
+    openingAngle,
+    ...(avoidOpening ? { avoidOpening } : {}),
   };
   // One attempt, then a single retry. A lone configured model is retried once.
   const attempts =
@@ -266,7 +301,20 @@ export async function generateDaily(input, env) {
   for (const [attemptIndex, model] of attempts.entries()) {
     if (remaining() < 1500) break;
     const systemPrompt = evidence ? groundedPrompt :
-      [DAILY_PROMPT, NATURAL_WRITING, WECHAT_PATTERNS, ADVICE_WRITING, SUBJECT_CONTEXT_RULES, DAILY_TASKS[context.operation], layout, issue && (context.operation === "generate" ? correctionPrompt : "上次改写未通过事实检查。仍以原draft为底稿，只修正未通过的部分，不用模板替换人工修改。"), retryGuidance[issue]]
+      [
+        DAILY_PROMPT,
+        STYLE_CONTRACTS[context.style],
+        LENGTH_CONTRACTS[context.length],
+        openingAngle,
+        NATURAL_WRITING,
+        WECHAT_PATTERNS,
+        ADVICE_WRITING,
+        SUBJECT_CONTEXT_RULES,
+        DAILY_TASKS[context.operation],
+        layout,
+        issue && (context.operation === "generate" ? correctionPrompt : "上次改写未通过检查。仍以原draft的事实为底稿，只修正未通过的部分，不用模板替换人工修改。"),
+        retryGuidance[issue],
+      ]
         .filter(Boolean)
         .join("\n");
     const input = evidence ? {operation:context.operation,style:context.style,length:context.length, facts:evidence.facts, actions:evidence.actions, ...(issue ? {retry:"核对每行的ID与可用编号"} : {})} : {
@@ -287,7 +335,7 @@ export async function generateDaily(input, env) {
           model,
           ...(model.startsWith("qwen-") ? { enable_thinking: false } : {}),
           ...(evidence ? {response_format:{type:"json_object"}} : {}),
-          temperature: 0.3,
+          temperature: OPERATION_TEMPERATURE[context.operation] ?? 0.35,
           max_tokens: 900,
           messages: [
             { role: "system", content: systemPrompt },
@@ -318,6 +366,10 @@ export async function generateDaily(input, env) {
       text = formatParentText(normalizeSubjectHeadings(text), context.emoji);
       if (retainedAdvice && !adviceSentence.test(text)) text = text.trim() + "\n\n" + retainedAdvice;
       issue = dailyFeedbackIssue(text, context.name, context.record);
+      if (!issue && attemptIndex === 0 && styleNeedsRetry(text, context)) {
+        issue = "style_too_similar";
+        continue;
+      }
       if (issue === "missing_checked_fact" && !retainedAdvice) {
         const candidate = text.match(adviceSentence)?.[0] || "";
         if (!/\d+\s*(?:分钟|小时|次|遍|天)/.test(candidate)) retainedAdvice = candidate;

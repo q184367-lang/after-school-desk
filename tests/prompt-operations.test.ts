@@ -36,3 +36,35 @@ it('AI建议计划避开当前原句，重新生成会轮换具体行动',async(
  await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{improvements:['检查习惯']},text:'建议：做完后留一点时间自己检查。'},operation:'restyle',style:'自然亲切',emoji:false},env);
  expect(plans.at(-1)[0].wording).not.toBe('做完后留一点时间自己检查');
 });
+it('不同语气仅注入专属风格契约，且按操作区分温度并传递避开开头',async()=>{
+ const calls:any[]=[];
+ vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{
+   const body=JSON.parse(init.body);calls.push(body);
+   return Response.json({choices:[{message:{content:'今日作业全部完成。'}}]});
+ }));
+ await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成'}},operation:'generate',style:'简洁专业',length:'简短',emoji:false},env);
+ await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成'},text:'今天作业都做完了。'},operation:'polish',style:'温和鼓励',length:'详细',emoji:false},env);
+ await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成'},text:'今天作业都做完了。'},operation:'restyle',style:'自然亲切',length:'简短',emoji:false},env);
+ expect(calls[0].temperature).toBe(0.35);
+ expect(calls[0].messages[0].content).toContain('本次目标语气【简洁专业】');
+ expect(calls[0].messages[0].content).not.toContain('本次目标语气【自然亲切】');
+ expect(calls[0].messages[0].content).not.toContain('本次目标语气【温和鼓励】');
+ expect(calls[1].temperature).toBe(0.45);
+ expect(calls[1].messages[0].content).toContain('本次目标语气【温和鼓励】');
+ expect(calls[2].temperature).toBe(0.55);
+ expect(calls[2].messages[0].content).toContain('本次目标语气【自然亲切】');
+ const restyleInput=JSON.parse(calls[2].messages[1].content);
+ expect(restyleInput.openingAngle).toContain('切入角度');
+ expect(restyleInput.avoidOpening).toBe('今天作业都做完了。');
+});
+it('切换语气时若原样吐回或混入禁用口语词，自动带纠偏指令重试一次',async()=>{
+ const calls:any[]=[];
+ vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{
+   const body=JSON.parse(init.body);calls.push(body);
+   return Response.json({choices:[{message:{content:calls.length===1?'今天作业都做完了，不妨慢慢检查哦。':'今日作业全部完成。'}}]});
+ }));
+ const r=await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成'},text:'今天作业都做完了。'},operation:'restyle',style:'简洁专业',length:'简短',emoji:false},env);
+ expect(calls).toHaveLength(2);
+ expect(calls[1].messages[0].content).toContain('与原稿句式过于雷同或混入了非目标语气的词');
+ expect(r.body.text).toBe('今日作业全部完成。');
+});
