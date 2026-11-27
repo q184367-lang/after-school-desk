@@ -68,3 +68,16 @@ it('切换语气时若原样吐回或混入禁用口语词，自动带纠偏指�
  expect(calls[1].messages[0].content).toContain('与原稿句式过于雷同或混入了非目标语气的词');
  expect(r.body.text).toBe('今日作业全部完成。');
 });
+it('一句话精修 refine 把老师指令传入上下文并守住事实核对',async()=>{
+ let sent:any;
+ vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{
+   sent=JSON.parse(init.body);
+   return Response.json({choices:[{message:{content:'今天的作业都完成了，写字也基本工整。'}}]});
+ }));
+ const r=await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成',handwriting:'基本工整'},text:'今日作业已完成，书写基本工整。'},operation:'refine',instruction:'语气再亲切一点',style:'自然亲切',length:'简短',emoji:false},env);
+ expect(r.body.source).toBe('ai');
+ expect(sent.messages[0].content).toContain('refineInstruction');
+ expect(JSON.parse(sent.messages[1].content).refineInstruction).toBe('语气再亲切一点');
+ const invalid=await generateDaily({name:'虚拟学生',feedback:{date:'2026-11-17',record:{homework:'全部完成'},text:'今日作业已完成。'},operation:'refine',instruction:'',style:'自然亲切',length:'简短',emoji:false},env);
+ expect(invalid.status).toBe(400);
+});

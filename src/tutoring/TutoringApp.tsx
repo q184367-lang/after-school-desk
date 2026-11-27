@@ -19,6 +19,7 @@ import { today, type Style } from "../domain";
 import { formatParentText } from "../text-format";
 import { forwardToWeChat } from "../wechat-share";
 import { timeLabel } from "../ui/Common";
+import { RefineBar } from "../ui/RefineBar";
 import {
   blankLesson,
   blankSubjectEntry,
@@ -195,12 +196,21 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
     overrideStyle?: Style,
     overrideLength?: "简短" | "详细",
     overrideEmoji?: boolean,
+    overrideIcons?: boolean,
   ) => {
     if (!activeLesson || !activeStudent) return;
     const style = overrideStyle ?? data.settings.style;
     const length = overrideLength ?? data.settings.length;
     const emoji = overrideEmoji ?? data.settings.emoji;
-    const text = createTutoringFeedback(activeStudent, activeLesson, style, emoji, length);
+    const sectionIcons = overrideIcons ?? !!data.settings.sectionIcons;
+    const text = createTutoringFeedback(
+      activeStudent,
+      activeLesson,
+      style,
+      emoji,
+      length,
+      sectionIcons,
+    );
     updateLesson({
       text,
       status: activeLesson.status === "已发送" ? "已发送" : "待发送",
@@ -208,6 +218,61 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
     });
     if (window.innerWidth < 1100) setStage("review");
     notify("已生成家教反馈草稿，请核对后发送");
+  };
+
+  const refineTutoring = (instruction: string) => {
+    if (!activeLesson || !activeStudent) return;
+    let nextStyle: Style = data.settings.style;
+    let nextLen: "简短" | "详细" = data.settings.length;
+    let matched = false;
+    if (/精简|简短|短一点|压缩/.test(instruction)) {
+      nextLen = "简短";
+      matched = true;
+    } else if (/详细|展开|丰满/.test(instruction)) {
+      nextLen = "详细";
+      matched = true;
+    }
+    if (/鼓励|柔和|温暖|温柔/.test(instruction)) {
+      nextStyle = "温和鼓励";
+      matched = true;
+    } else if (/专业|干练|简洁/.test(instruction)) {
+      nextStyle = "简洁专业";
+      matched = true;
+    } else if (/亲切|自然|口语/.test(instruction)) {
+      nextStyle = "自然亲切";
+      matched = true;
+    }
+    if (/换个开头|换个说法/.test(instruction)) {
+      nextStyle =
+        data.settings.style === "自然亲切"
+          ? "温和鼓励"
+          : data.settings.style === "温和鼓励"
+            ? "简洁专业"
+            : "自然亲切";
+      matched = true;
+    }
+    if (!matched) {
+      notify("家教 Demo 当前为本地模板，接入真实 AI 后支持任意一句话精修");
+      return;
+    }
+    const text = createTutoringFeedback(
+      activeStudent,
+      activeLesson,
+      nextStyle,
+      data.settings.emoji,
+      nextLen,
+      !!data.settings.sectionIcons,
+    );
+    persist({
+      ...data,
+      settings: { ...data.settings, style: nextStyle, length: nextLen },
+      lessons: data.lessons.map((l) =>
+        l.id === activeLesson.id
+          ? { ...l, text, copiedAt: null, updatedAt: new Date().toISOString() }
+          : l,
+      ),
+    });
+    notify(`已按「${instruction}」调整家教反馈`);
   };
 
   const handleCopy = async () => {
@@ -405,6 +470,20 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
             <div className="record-main-col">
               <fieldset disabled={locked} className="record-fieldset">
                 <section className="surface record-form tutoring-form">
+                  <div className="quick-voice-card">
+                    <div className="quick-voice-head">
+                      <label htmlFor="tutoring-quick-note">
+                        <span aria-hidden="true">🎙️ </span>一句话大白话速记（选填）
+                      </label>
+                      <small className="muted">可直接手机语音口述，不填下面细项也能出稿</small>
+                    </div>
+                    <textarea
+                      id="tutoring-quick-note"
+                      placeholder="例如：今天主要带小满练了语文阅读找线索、听写了U5单词预习U6，表现不错，有点流鼻涕提醒家长注意休息……"
+                      value={activeLesson.quickNote || ""}
+                      onChange={(e) => updateLesson({ quickNote: e.target.value })}
+                    />
+                  </div>
                   <div className="tutoring-meta-grid">
                     <label className="subject-status-label">
                       第几次辅导
@@ -747,6 +826,10 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                     重新生成
                   </button>
                 </div>
+                <RefineBar
+                  disabled={locked || !activeLesson.text.trim()}
+                  onRefine={refineTutoring}
+                />
                 <details className="review-more">
                   <summary>
                     调整文案（语气 / 篇幅 / 表情）
@@ -792,6 +875,40 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                     </div>
                     <label className="emoji-toggle-row">
                       <span>
+                        轻分节图标（家教长文）
+                        <small className="muted">
+                          {data.settings.sectionIcons
+                            ? "已开启（📖 语文方面 / 💡 另外提醒）"
+                            : "纯净文字模式（无分节图标）"}
+                        </small>
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={!!data.settings.sectionIcons}
+                        onChange={(e) => {
+                          const nextIcons = e.target.checked;
+                          const text = createTutoringFeedback(
+                            activeStudent,
+                            activeLesson,
+                            data.settings.style,
+                            data.settings.emoji,
+                            data.settings.length,
+                            nextIcons,
+                          );
+                          persist({
+                            ...data,
+                            settings: { ...data.settings, sectionIcons: nextIcons },
+                            lessons: data.lessons.map((l) =>
+                              l.id === activeLesson.id
+                                ? { ...l, text, copiedAt: null }
+                                : l,
+                            ),
+                          });
+                        }}
+                      />
+                    </label>
+                    <label className="emoji-toggle-row">
+                      <span>
                         文末少量表情
                         <small className="muted">
                           {data.settings.emoji
@@ -808,7 +925,14 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                             l.id === activeLesson.id && l.text.trim()
                               ? {
                                   ...l,
-                                  text: formatParentText(l.text, nextEmoji),
+                                  text: createTutoringFeedback(
+                                    activeStudent,
+                                    l,
+                                    data.settings.style,
+                                    nextEmoji,
+                                    data.settings.length,
+                                    !!data.settings.sectionIcons,
+                                  ),
                                   copiedAt: null,
                                 }
                               : l,

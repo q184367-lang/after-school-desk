@@ -3,6 +3,12 @@ import { subjects, noteGroups } from "../feedback-options";
 import { homeworkStatuses, type HomeworkStatus } from "../subject-record";
 import type { Observation } from "../domain";
 
+const subjectIcons: Record<"chinese" | "math" | "english", string> = {
+  chinese: "📖",
+  math: "📐",
+  english: "🔤",
+};
+
 const statusShortLabels: Record<HomeworkStatus, string> = {
   已完成: "已完成",
   基本完成: "基本完成",
@@ -43,6 +49,9 @@ export function SubjectCards({
                 ?.scrollIntoView({ behavior: "smooth", block: "start" })
             }
           >
+            <span className="subject-emoji" aria-hidden="true">
+              {subjectIcons[s.id]}
+            </span>
             {s.name}
           </button>
         ))}
@@ -71,13 +80,20 @@ export function SubjectCards({
           });
         return (
           <section
-            className="surface subject-record-card"
+            className={`surface subject-record-card subject-theme-${s.id}`}
             id={"subject-" + s.id}
             key={s.id}
           >
             <div className="subject-card-heading">
-              <h2>{s.name}</h2>
-              <span>{check?.homeworkStatus || "未记录作业状态"}</span>
+              <div className="subject-title-wrap">
+                <span className="subject-badge-icon" aria-hidden="true">
+                  {subjectIcons[s.id]}
+                </span>
+                <h2>{s.name}</h2>
+              </div>
+              <span className={check?.homeworkStatus ? "subject-status-chip is-set" : "subject-status-chip"}>
+                {check?.homeworkStatus ? statusShortLabels[check.homeworkStatus] : "未记录"}
+              </span>
             </div>
             <div className="status-field-group">
               <p className="field-caption">

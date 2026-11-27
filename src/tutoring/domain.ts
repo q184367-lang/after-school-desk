@@ -72,6 +72,8 @@ export interface TutoringLesson {
   date: string;
   duration: string;
   subjectEntries: TutoringSubjectEntry[];
+  /** Optional voice/plain-text quick summary for fast feedback generation. */
+  quickNote?: string;
   /** Warm parent-facing care reminder (e.g. runny nose, fatigue). Optional. */
   careNote: string;
   /** Teacher-only prep note for next lesson. Never exported to parent text. */
@@ -91,6 +93,7 @@ export interface TutoringData {
     style: Style;
     length: "简短" | "详细";
     emoji: boolean;
+    sectionIcons?: boolean;
   };
 }
 

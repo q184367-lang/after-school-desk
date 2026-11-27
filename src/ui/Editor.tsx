@@ -1,3 +1,4 @@
+import { RefineBar } from "./RefineBar";
 import { DesktopPreviewCard } from "./DesktopPreviewCard";
 import { forwardToWeChat } from "../wechat-share";
 import { parentReviewNotes } from "../subject-record";
@@ -88,9 +89,10 @@ export function Editor({
     [token, setToken] = useState(""),
     [aiError, setAiError] = useState<Error | null>(null),
     [banner, setBanner] = useState(""),
-    [lastAiAction, setLastAiAction] = useState<"generate" | "polish" | "restyle">(
-      "generate",
-    );
+    [lastAiAction, setLastAiAction] = useState<
+      "generate" | "polish" | "restyle" | "refine"
+    >("generate"),
+    [lastRefineInstruction, setLastRefineInstruction] = useState("");
   const keptTextMessage =
     "AI 这次没生成成功，原来的文字没有动，可以稍后再试。";
   const templateNotice = "本次用基础模板生成，发给家长前请再看一眼。";
@@ -439,6 +441,113 @@ export function Editor({
       flight.current = false;
     }
   };
+  const refineDraft = async (instruction: string) => {
+    const clean = instruction.trim();
+    if (!clean || flight.current) return;
+    flight.current = true;
+    try {
+      if (!(await confirmScores())) return;
+      if (!(await confirmHandEdit(latest.current))) return;
+      const source = latest.current;
+      setAiError(null);
+      setBanner("");
+      setLastAiAction("refine");
+      setLastRefineInstruction(clean);
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      const snapshot = JSON.stringify(source);
+      const timer = setTimeout(() => controller.abort(), CLIENT_AI_TIMEOUT_MS);
+      setBusy(true);
+      try {
+        const result = await requestDailyAI(
+          {
+            name: student.name,
+            feedback: source,
+            recentFeedbacks: recentSources,
+            style,
+            emoji: data.settings.emoji,
+            operation: "refine",
+            instruction: clean,
+            length,
+          },
+          controller.signal,
+          token.trim(),
+        );
+        if (JSON.stringify(latest.current) !== snapshot) {
+          notify("记录已更新，已丢弃本次精修结果");
+          return;
+        }
+        if (result.fallback) {
+          notify(result.reviewNote || keptTextMessage);
+          return;
+        }
+        if (put({ ...readyDraft(latest.current, result.text), draftSource: "ai" })) {
+          notify(`已按「${clean}」完成 AI 精修，请核对事实`);
+        }
+      } catch {
+        // Local Demo smart fallback so teachers can test 1-sentence quick refines offline.
+        const current = latest.current;
+        if (JSON.stringify(current) !== snapshot) return;
+        let nextStyle: Style = style;
+        let nextLen: "简短" | "详细" = length;
+        let nextCount = current.generationCount || 0;
+        let matched = false;
+        if (/精简|简短|短一点|压缩/.test(clean)) {
+          nextLen = "简短";
+          matched = true;
+        }
+        if (/鼓励|柔和|温暖|温柔/.test(clean)) {
+          nextStyle = "温和鼓励";
+          matched = true;
+        } else if (/专业|干练|简洁|直接/.test(clean)) {
+          nextStyle = "简洁专业";
+          matched = true;
+        } else if (/亲切|自然|口语|人味/.test(clean)) {
+          nextStyle = "自然亲切";
+          matched = true;
+        }
+        if (/换个开头|换个说法|换一种|别太雷同/.test(clean)) {
+          nextCount += 1;
+          matched = true;
+        }
+        if (!matched) {
+          notify(
+            "当前未连接 AI 服务，已保留原文；配置后端 AI 密钥后支持任意一句话定点精修",
+          );
+          return;
+        }
+        setStyle(nextStyle);
+        setLength(nextLen);
+        const localText =
+          /精简|简短|短一点|压缩/.test(clean) && nextStyle === style && nextCount === (current.generationCount || 0)
+            ? compactFeedback(current.text)
+            : template(
+                student.name,
+                current,
+                nextStyle,
+                data.settings.emoji,
+                nextCount,
+                nextLen,
+                true,
+              );
+        if (
+          put({
+            ...readyDraft(current, localText),
+            draftSource: "template",
+            generationCount: nextCount,
+          })
+        ) {
+          notify(`已用本地模板按「${clean}」微调（接通 AI 后支持任意指令精修）`);
+        }
+      } finally {
+        clearTimeout(timer);
+        setBusy(false);
+      }
+    } finally {
+      flight.current = false;
+    }
+  };
   const needsSignIn = aiError instanceof SiteSessionExpired;
   const recoveryNote =
     lastAiAction !== "generate" || (needsSignIn && f.text && !stale)
@@ -457,10 +566,21 @@ export function Editor({
             <button
               disabled={busy || locked || readOnly}
               onClick={() =>
-                lastAiAction !== "generate" ? polish(lastAiAction) : generateAI()
+                lastAiAction === "refine"
+                  ? void refineDraft(lastRefineInstruction)
+                  : lastAiAction !== "generate"
+                    ? void polish(lastAiAction)
+                    : void generateAI()
               }
             >
-              重试 AI {lastAiAction === "restyle" ? "调整语气" : lastAiAction === "polish" ? "润色" : "生成"}
+              重试 AI{" "}
+              {lastAiAction === "refine"
+                ? "精修"
+                : lastAiAction === "restyle"
+                  ? "调整语气"
+                  : lastAiAction === "polish"
+                    ? "润色"
+                    : "生成"}
             </button>
           )}
         </div>
@@ -553,19 +673,24 @@ export function Editor({
               className="record-fieldset"
             >
               <section className="surface record-form">
-                <SubjectCards record={f.record} onChange={updateRecord} />
-                <div className="observation-input">
-                  <label htmlFor="event">综合观察</label>
+                <div className="observation-input quick-voice-card">
+                  <div className="quick-voice-head">
+                    <label htmlFor="event">
+                      <span aria-hidden="true">🎙️ </span>一句话速记 / 今日具体观察
+                    </label>
+                    <small className="muted">支持语音输入大白话，不填下面三科也能直接生成</small>
+                  </div>
                   <textarea
                     id="event"
                     aria-label="具体事件"
-                    placeholder="若有特别表现，记一件就好。"
+                    placeholder="直接说或写今天发生的一两件事，例如：今天主动帮同桌捡还铅笔，数学第3题漏看条件提醒后已订正……"
                     value={f.record.event}
                     onChange={(e) =>
                       updateRecord({ ...f.record, event: e.target.value })
                     }
                   />
                 </div>
+                <SubjectCards record={f.record} onChange={updateRecord} />
                 <section className="daily-behaviour">
                   <h2>今日表现</h2>
                   <label className="value-row">
@@ -681,6 +806,7 @@ export function Editor({
             nextPending={nextPending}
             onEditText={(text) => editText(text)}
             onPolish={() => void polish()}
+            onRefine={(instruction) => void refineDraft(instruction)}
             onCopy={() => void copy()}
             onShareWeChat={() => void shareToWeChat()}
             onMarkAndNext={markAndNext}
@@ -762,6 +888,11 @@ export function Editor({
                   恢复我的改稿
                 </button>
               </div>
+              <RefineBar
+                disabled={locked || readOnly || !f.text.trim()}
+                busy={busy}
+                onRefine={(instruction) => void refineDraft(instruction)}
+              />
               <details className="review-more">
                 <summary>
                   调整文案

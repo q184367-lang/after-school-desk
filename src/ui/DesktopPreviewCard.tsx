@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Copy, MessageCircle, Pencil, Sparkles } from "lucide-react";
 import type { Feedback, Student } from "../domain";
+import { RefineBar } from "./RefineBar";
 
 export interface DesktopPreviewCardProps {
   f: Feedback;
@@ -12,6 +13,7 @@ export interface DesktopPreviewCardProps {
   nextPending?: Student;
   onEditText: (text: string) => void;
   onPolish: () => void;
+  onRefine: (instruction: string) => void;
   onCopy: () => void;
   onShareWeChat: () => void;
   onMarkAndNext: () => void;
@@ -29,6 +31,7 @@ export function DesktopPreviewCard({
   nextPending,
   onEditText,
   onPolish,
+  onRefine,
   onCopy,
   onShareWeChat,
   onMarkAndNext,
@@ -72,26 +75,33 @@ export function DesktopPreviewCard({
       {f.text && (
         <div className="desktop-preview-actions">
           {!locked && (
-            <div className="desktop-preview-tools">
-              <button
-                type="button"
-                className="text-button"
-                disabled={busy || readOnly}
-                onClick={() => setInlineEditing((v) => !v)}
-              >
-                <Pencil size={14} />
-                {inlineEditing ? "完成微调" : "就地微调"}
-              </button>
-              <button
-                type="button"
-                className="text-button ai-polish-action"
-                disabled={busy || readOnly || !f.text.trim()}
-                onClick={onPolish}
-              >
-                <Sparkles size={14} />
-                {busy ? "处理中…" : "AI 润色"}
-              </button>
-            </div>
+            <>
+              <div className="desktop-preview-tools">
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy || readOnly}
+                  onClick={() => setInlineEditing((v) => !v)}
+                >
+                  <Pencil size={14} />
+                  {inlineEditing ? "完成微调" : "就地微调"}
+                </button>
+                <button
+                  type="button"
+                  className="text-button ai-polish-action"
+                  disabled={busy || readOnly || !f.text.trim()}
+                  onClick={onPolish}
+                >
+                  <Sparkles size={14} />
+                  {busy ? "处理中…" : "AI 润色"}
+                </button>
+              </div>
+              <RefineBar
+                disabled={readOnly || !f.text.trim()}
+                busy={busy}
+                onRefine={onRefine}
+              />
+            </>
           )}
 
           <div className="desktop-preview-copy-row">

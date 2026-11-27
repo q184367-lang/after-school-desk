@@ -185,6 +185,7 @@ const OPERATION_TEMPERATURE = {
   generate: 0.35,
   polish: 0.45,
   restyle: 0.55,
+  refine: 0.45,
 };
 const normalizeCompare = (value) =>
   String(value || "").replace(/[\s，,。！？!?;；：:、]/g, "");
@@ -203,7 +204,8 @@ const correctionPrompt =
 export async function generateDaily(input, env) {
   let context;
   try {
-    const { name, feedback, style, emoji, operation, length } = input || {};
+    const { name, feedback, style, emoji, operation, length, instruction } =
+      input || {};
     if (
       typeof name !== "string" ||
       !name.trim() ||
@@ -213,12 +215,16 @@ export async function generateDaily(input, env) {
       typeof feedback.date !== "string" ||
       !/^\d{4}-\d{2}-\d{2}$/.test(feedback.date) ||
       (operation !== undefined &&
-        !["generate", "polish", "restyle"].includes(operation)) ||
+        !["generate", "polish", "restyle", "refine"].includes(operation)) ||
       (length !== undefined && !["简短", "详细"].includes(length)) ||
-      (["polish", "restyle"].includes(operation) &&
+      (["polish", "restyle", "refine"].includes(operation) &&
         (typeof feedback.text !== "string" ||
           !feedback.text.trim() ||
-          feedback.text.length > 5000))
+          feedback.text.length > 5000)) ||
+      (operation === "refine" &&
+        (typeof instruction !== "string" ||
+          !instruction.trim() ||
+          instruction.length > 200))
     )
       throw Error("input");
     const recent = input.recentFeedbacks || [];
@@ -240,7 +246,12 @@ export async function generateDaily(input, env) {
       style,
       emoji: !!emoji,
       length: length || "简短",
-      ...(["polish", "restyle"].includes(operation) ? { draft: feedback.text } : {}),
+      ...(["polish", "restyle", "refine"].includes(operation)
+        ? { draft: feedback.text }
+        : {}),
+      ...(operation === "refine"
+        ? { refineInstruction: String(instruction).trim() }
+        : {}),
     };
   } catch {
     return failure(400, "INVALID_INPUT", "请求格式不正确，请检查记录后重试");
@@ -288,6 +299,9 @@ export async function generateDaily(input, env) {
     requiredLearningNotes: Object.entries(context.record.subjectChecks || {}).filter(([,check])=>check.learningNote?.trim()).map(([subject,check])=>({subject,text:check.learningNote.trim()})),
     openingAngle,
     ...(avoidOpening ? { avoidOpening } : {}),
+    ...(context.refineInstruction
+      ? { refineInstruction: context.refineInstruction }
+      : {}),
   };
   // One attempt, then a single retry. A lone configured model is retried once.
   const attempts =

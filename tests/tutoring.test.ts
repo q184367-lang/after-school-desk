@@ -92,4 +92,30 @@ describe("家教工作台 Demo（多科 + 温暖长反馈）", () => {
     expect(staleWrite.conflict).toBe(true);
     localStorage.removeItem(TUTORING_STORAGE);
   });
+
+  it("支持一句话大白话速记直接出稿，以及家教长文轻分节图标开关", () => {
+    const quickOnly = {
+      sessionNumber: 16,
+      subjectEntries: [],
+      quickNote: "今天主要练习了语文阅读找线索和英语单词听写，整体状态很稳",
+      careNote: "有点流鼻涕，今晚留意休息喝水",
+    };
+    const pure = createTutoringFeedback({ name: "林小满" }, quickOnly, "自然亲切", false, "详细", false);
+    expect(pure).toContain("小满第16次辅导反馈");
+    expect(pure).toContain("今天主要练习了语文阅读找线索");
+    expect(pure).not.toContain("💡");
+
+    const data = initialTutoringData();
+    const withIcons = createTutoringFeedback(
+      data.students[0],
+      data.lessons[0],
+      "自然亲切",
+      false,
+      "详细",
+      true,
+    );
+    expect(withIcons).toContain("📖 语文方面：");
+    expect(withIcons).toContain("🔤 英语方面：");
+    expect(withIcons).toContain("💡 另外提醒一下：");
+  });
 });

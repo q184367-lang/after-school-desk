@@ -142,6 +142,25 @@ function buildSubjectSection(
   return `${heading}\n${paragraphs.join(length === "详细" && paragraphs.length > 1 ? "\n\n" : "\n")}`;
 }
 
+const SECTION_ICON_MAP: Record<string, string> = {
+  语文: "📖",
+  数学: "📐",
+  英语: "🔤",
+  物理: "🔬",
+  化学: "🧪",
+  科学: "🌿",
+};
+
+function applyTutoringSectionIcons(text: string): string {
+  return text
+    .replace(
+      /^(语文|数学|英语|物理|化学|科学)(方面：|：)/gm,
+      (_, subj: string, suffix: string) =>
+        `${SECTION_ICON_MAP[subj] || "📌"} ${subj}${suffix}`,
+    )
+    .replace(/^(另外提醒一下：|状态提醒：)/gm, "💡 $1");
+}
+
 /**
  * Generates warm, structured 1-on-1 tutoring parent feedback strictly from recorded lesson facts.
  * Teacher-only fields (`teacherMemo`, `totalLessons`, `completedLessons`) are never read.
@@ -150,14 +169,16 @@ export function createTutoringFeedback(
   student: Pick<TutoringStudent, "name">,
   lesson: Pick<
     TutoringLesson,
-    "sessionNumber" | "subjectEntries" | "careNote"
+    "sessionNumber" | "subjectEntries" | "careNote" | "quickNote"
   >,
   style: Style,
   emoji = false,
   length: "简短" | "详细" = "详细",
+  sectionIcons = false,
 ): string {
   const shortName = callName(student.name);
   const activeEntries = lesson.subjectEntries.filter(hasEntryContent);
+  const quick = parentNote(lesson.quickNote || "");
   const blocks: string[] = [];
 
   if (lesson.sessionNumber > 0) {
@@ -179,8 +200,18 @@ export function createTutoringFeedback(
         ? `家长您好，今日主要进行了${joinedTopics}。`
         : `家长您好！今天主要带${shortName}进行了${joinedTopics}。`,
     );
+  } else if (quick) {
+    blocks.push(
+      style === "简洁专业"
+        ? `家长您好，${punctuate(quick)}`
+        : `家长您好！${punctuate(quick)}`,
+    );
   } else {
     blocks.push(`家长您好！今天完成了${shortName}的辅导课程。`);
+  }
+
+  if (topicList.length && quick) {
+    blocks.push(punctuate(quick));
   }
 
   // Subject sections
@@ -220,5 +251,6 @@ export function createTutoringFeedback(
     blocks.push(closing.join(""));
   }
 
-  return formatParentText(blocks.join("\n\n"), emoji);
+  const formatted = formatParentText(blocks.join("\n\n"), emoji);
+  return sectionIcons ? applyTutoringSectionIcons(formatted) : formatted;
 }

@@ -75,13 +75,30 @@ export default function App() {
       stage: Stage;
     } | null>(null),
     [toast, setToast] = useState(""),
-    [lastSent, setLastSent] = useState<Feedback | null>(null);
+    [lastSent, setLastSent] = useState<Feedback | null>(null),
+    [aiOnline, setAiOnline] = useState<boolean | null>(null);
   const latest = useRef(data),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     snapshot = useRef(startup.raw),
     blocked = useRef(!!startup.error);
   useTheme(data.settings.theme);
   latest.current = data;
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/ai/status", { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (body && typeof body.configured === "boolean") {
+          setAiOnline(body.configured);
+        } else {
+          setAiOnline(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAiOnline(false);
+      });
+    return () => controller.abort();
+  }, []);
   const notify = (message: string) => {
     setToast(message);
     clearTimeout(timer.current);
@@ -322,6 +339,31 @@ export default function App() {
                 <span className="top-title">晚托工作台</span>
               )}
               <div className="header-tools">
+                <button
+                  type="button"
+                  className={`ai-status-pill ${aiOnline ? "is-online" : ""}`}
+                  title={
+                    aiOnline
+                      ? "AI 服务已配置在线"
+                      : "当前未连 AI 后端，使用本地模板（点击查看说明）"
+                  }
+                  onClick={() => {
+                    if (deskMode === "afterSchool") {
+                      navigate("settings");
+                    } else {
+                      notify(
+                        aiOnline
+                          ? "AI 服务在线（配置在服务端环境变量）"
+                          : "当前为本地模板模式，配置服务端 .env 后自动启用真实 AI",
+                      );
+                    }
+                  }}
+                >
+                  <span className="ai-dot" aria-hidden="true" />
+                  <span className="ai-status-text">
+                    {aiOnline ? "AI 在线" : "AI 未连"}
+                  </span>
+                </button>
                 <div className="mode-switch topbar-mode-switch" role="tablist" aria-label="切换模式">
                   <button
                     type="button"
