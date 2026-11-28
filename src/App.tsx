@@ -255,6 +255,7 @@ export default function App() {
         error,
         exportData,
         readOnly: readonly,
+        aiOnline,
       }}
     >
       <GrowthProvider>

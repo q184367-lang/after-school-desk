@@ -34,12 +34,12 @@ const statusShortLabels: Record<HomeworkStatus, string> = {
 };
 
 const matrixShortLabels: Record<HomeworkStatus, string> = {
-  已完成: "完成",
-  基本完成: "部分",
-  未完成: "待完成",
+  已完成: "已完成",
+  基本完成: "基本完成",
+  未完成: "未完成",
   没有布置该学科作业: "无作业",
   作业留在学校: "留校",
-  作业在学校已上交: "已交",
+  作业在学校已上交: "校内已交",
   未核实: "未核实",
 };
 

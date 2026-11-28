@@ -17,11 +17,7 @@ import {
 import { today, type Style } from "../domain";
 import { forwardToWeChat } from "../wechat-share";
 import { appendVoiceTranscript } from "../voice-input";
-import {
-  NARRATIVE_ANGLES,
-  pickNarrativeAngle,
-  rememberAngle,
-} from "../voice-style";
+import { pickNarrativeAngle, rememberAngle } from "../voice-style";
 import { timeLabel } from "../ui/Common";
 import { RefineBar } from "../ui/RefineBar";
 import { VoiceMicButton } from "../ui/VoiceMicButton";
@@ -33,10 +29,15 @@ import {
   HIGHLIGHT_TAGS,
   latestMemoForStudent,
   MASTERY_LEVELS,
+  patchTutoringSlot,
+  readTutoringSlot,
   saveTutoringData,
+  toggleLessonCountedState,
   TUTORING_STORAGE,
   TUTORING_SUBJECTS,
   type TutoringData,
+  type TutoringDraftKind,
+  type TutoringDraftSlot,
   type TutoringLesson,
   type TutoringStudent,
   type TutoringSubjectEntry,
@@ -44,7 +45,7 @@ import {
 import { createPreLessonNotice, createTutoringFeedback } from "./feedback";
 
 type View = "home" | "lesson" | "history";
-type FeedbackKind = "after" | "before";
+type FeedbackKind = TutoringDraftKind;
 
 const SUBJECT_ICON_MAP: Record<string, string> = {
   语文: "📖",
@@ -240,6 +241,20 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
           angleId,
         );
 
+  const updateActiveSlot = (
+    patch: Partial<TutoringDraftSlot>,
+    kind: FeedbackKind = feedbackKind,
+  ) => {
+    if (!activeLesson) return;
+    const now = new Date().toISOString();
+    persist({
+      ...data,
+      lessons: data.lessons.map((l) =>
+        l.id === activeLesson.id ? patchTutoringSlot(l, kind, patch, now) : l,
+      ),
+    });
+  };
+
   const generateDraft = (
     overrideStyle?: Style,
     overrideLength?: "简短" | "详细",
@@ -249,6 +264,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
   ) => {
     if (!activeLesson || !activeStudent) return;
     const kind = overrideKind ?? feedbackKind;
+    const slot = readTutoringSlot(activeLesson, kind);
     const style = overrideStyle ?? data.settings.style;
     const length = overrideLength ?? data.settings.length;
     const emoji = overrideEmoji ?? data.settings.emoji;
@@ -279,30 +295,33 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
           ? { recentAngles: rememberAngle(data.settings.recentAngles, angleId) }
           : {}),
       },
-      lessons: data.lessons.map((l) =>
-        l.id === activeLesson.id
-          ? {
-              ...l,
-              text,
-              ...(angleId ? { angleId } : {}),
-              status: l.status === "已发送" ? "已发送" : "待发送",
-              copiedAt: null,
-              updatedAt: now,
-            }
-          : l,
-      ),
+      lessons: data.lessons.map((l) => {
+        if (l.id !== activeLesson.id) return l;
+        const patched = patchTutoringSlot(
+          l,
+          kind,
+          {
+            text,
+            status: slot.status === "已发送" ? "已发送" : "待发送",
+            copiedAt: null,
+          },
+          now,
+        );
+        return angleId ? { ...patched, angleId } : patched;
+      }),
     });
-    if (window.innerWidth < 1100) setStage("review");
     notify(
       kind === "before"
         ? "已生成课前通知草稿，请核对后发送"
-        : `已按「${angle.shortLabel}」视角生成家教反馈，请核对后发送`,
+        : "已生成课后反馈草稿，请核对后发送",
     );
   };
 
   const toggleSectionIcons = (nextIcons: boolean) => {
     if (!activeLesson || !activeStudent) return;
-    const text = activeLesson.text.trim()
+    const slot = readTutoringSlot(activeLesson, feedbackKind);
+    const now = new Date().toISOString();
+    const text = slot.text.trim()
       ? buildTextForKind(
           activeStudent,
           activeLesson,
@@ -312,18 +331,20 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
           data.settings.emoji,
           nextIcons,
         )
-      : activeLesson.text;
+      : slot.text;
     persist({
       ...data,
       settings: { ...data.settings, sectionIcons: nextIcons },
       lessons: data.lessons.map((l) =>
-        l.id === activeLesson.id ? { ...l, text, copiedAt: null } : l,
+        l.id === activeLesson.id
+          ? patchTutoringSlot(l, feedbackKind, { text, copiedAt: null }, now)
+          : l,
       ),
     });
   };
 
   const refineTutoring = (instruction: string) => {
-    if (!activeLesson || !activeStudent) return;
+    if (!activeLesson || !activeStudent || feedbackKind !== "after") return;
     let nextStyle: Style = data.settings.style;
     let nextLen: "简短" | "详细" = data.settings.length;
     let matched = false;
@@ -365,12 +386,13 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
       nextLen,
       !!data.settings.sectionIcons,
     );
+    const now = new Date().toISOString();
     persist({
       ...data,
       settings: { ...data.settings, style: nextStyle, length: nextLen },
       lessons: data.lessons.map((l) =>
         l.id === activeLesson.id
-          ? { ...l, text, copiedAt: null, updatedAt: new Date().toISOString() }
+          ? patchTutoringSlot(l, "after", { text, copiedAt: null }, now)
           : l,
       ),
     });
@@ -378,10 +400,12 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
   };
 
   const handleCopy = async () => {
-    if (!activeLesson?.text.trim()) return;
+    if (!activeLesson) return;
+    const slot = readTutoringSlot(activeLesson, feedbackKind);
+    if (!slot.text.trim()) return;
     try {
-      await navigator.clipboard.writeText(activeLesson.text);
-      updateLesson({ copiedAt: new Date().toISOString() });
+      await navigator.clipboard.writeText(slot.text);
+      updateActiveSlot({ copiedAt: new Date().toISOString() });
       notify("已复制，请发给家长后再手动标记已发送");
     } catch {
       notify("复制失败，请手动选中文本复制");
@@ -389,9 +413,11 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
   };
 
   const handleWeChat = async () => {
-    if (!activeLesson?.text.trim()) return;
-    const result = await forwardToWeChat(activeLesson.text);
-    if (result.copied) updateLesson({ copiedAt: new Date().toISOString() });
+    if (!activeLesson) return;
+    const slot = readTutoringSlot(activeLesson, feedbackKind);
+    if (!slot.text.trim()) return;
+    const result = await forwardToWeChat(slot.text);
+    if (result.copied) updateActiveSlot({ copiedAt: new Date().toISOString() });
     if (result.outcome === "shared") {
       notify("已调起系统分享并复制文案，发给家长后请手动标记已发送");
     } else if (result.outcome === "cancelled") {
@@ -406,42 +432,37 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
   };
 
   const handleMarkSent = () => {
-    if (!activeLesson || !activeStudent || !activeLesson.text.trim()) return;
+    if (!activeLesson || !activeStudent) return;
+    const slot = readTutoringSlot(activeLesson, feedbackKind);
+    if (!slot.text.trim()) return;
     const now = new Date().toISOString();
-    const wasSent = activeLesson.status === "已发送";
-    const nextLessons = data.lessons.map((l) =>
-      l.id === activeLesson.id
-        ? { ...l, status: "已发送" as const, sentAt: now, updatedAt: now }
-        : l,
+    updateActiveSlot({ status: "已发送", sentAt: now }, feedbackKind);
+    notify(
+      feedbackKind === "before"
+        ? "已标记本节课前通知已发送（不影响课时统计）"
+        : "已标记本节课后反馈已发送（课时请按实际授课单独登记）",
     );
-    const nextStudents = wasSent
-      ? data.students
-      : data.students.map((s) =>
-          s.id === activeStudent.id
-            ? { ...s, completedLessons: s.completedLessons + 1 }
-            : s,
-        );
-    persist({ ...data, lessons: nextLessons, students: nextStudents });
-    notify("已标记本节反馈已发送（已完成课次 +1）");
   };
 
   const handleUndoSent = () => {
-    if (!activeLesson || !activeStudent || activeLesson.status !== "已发送") return;
-    const now = new Date().toISOString();
-    persist({
-      ...data,
-      lessons: data.lessons.map((l) =>
-        l.id === activeLesson.id
-          ? { ...l, status: "待发送" as const, sentAt: null, updatedAt: now }
-          : l,
-      ),
-      students: data.students.map((s) =>
-        s.id === activeStudent.id
-          ? { ...s, completedLessons: Math.max(0, s.completedLessons - 1) }
-          : s,
-      ),
-    });
+    if (!activeLesson || !activeStudent) return;
+    const slot = readTutoringSlot(activeLesson, feedbackKind);
+    if (slot.status !== "已发送") return;
+    updateActiveSlot({ status: "待发送", sentAt: null }, feedbackKind);
     notify("已撤销发送标记");
+  };
+
+  const handleToggleLessonCounted = () => {
+    if (!activeLesson) return;
+    const result = toggleLessonCountedState(data, activeLesson.id);
+    if (!result) return;
+    if (persist(result.next)) {
+      notify(
+        result.counted
+          ? "已登记本节完成授课（已完成课时 +1）"
+          : "已撤销本节课时登记",
+      );
+    }
   };
 
   const handleDeleteLesson = () => {
@@ -481,7 +502,8 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
   const sentCount = data.lessons.filter((l) => l.status === "已发送").length;
 
   if (view === "lesson" && activeLesson && activeStudent) {
-    const locked = activeLesson.status === "已发送";
+    const activeSlot = readTutoringSlot(activeLesson, feedbackKind);
+    const locked = activeSlot.status === "已发送";
     const prevMemo = latestMemoForStudent(
       data.lessons,
       activeStudent.id,
@@ -498,10 +520,9 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
       null;
 
     const switchFeedbackKind = (kind: FeedbackKind) => {
+      if (kind === feedbackKind) return;
       setFeedbackKind(kind);
-      if (activeLesson.text.trim() && !locked) {
-        generateDraft(undefined, undefined, undefined, undefined, kind);
-      }
+      setInlineEditPreview(false);
     };
 
     const toggleEntryTag = (
@@ -560,10 +581,19 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
               {activeLesson.date}
             </span>
           </div>
-          <span className="tutoring-quota-pill">
-            <Lock size={12} />
-            已上 {activeStudent.completedLessons}/{activeStudent.totalLessons} 节
-          </span>
+          <div className="tutoring-quota-group">
+            <span className="tutoring-quota-pill">
+              <Lock size={12} />
+              已上 {activeStudent.completedLessons}/{activeStudent.totalLessons} 节
+            </span>
+            <button
+              type="button"
+              className={`tutoring-count-btn ${activeLesson.lessonCounted ? "is-counted" : ""}`}
+              onClick={handleToggleLessonCounted}
+            >
+              {activeLesson.lessonCounted ? "已记本节课时 · 撤销" : "登记已授课（+1 节）"}
+            </button>
+          </div>
         </div>
 
         {prevMemo && (
@@ -603,7 +633,8 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
         {locked && (
           <div className="success-inline">
             <Check size={16} />
-            已发送 · {timeLabel(activeLesson.sentAt)}
+            {feedbackKind === "before" ? "课前通知已发送" : "课后反馈已发送"} ·{" "}
+            {timeLabel(activeSlot.sentAt)}
             <button onClick={handleUndoSent}>撤销发送确认</button>
           </div>
         )}
@@ -925,10 +956,90 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                   disabled={locked}
                   onClick={() => generateDraft()}
                 >
-                  {feedbackKind === "before" ? "生成课前通知" : "生成家长反馈"}
+                  {feedbackKind === "before" ? "生成课前通知" : "生成课后反馈"}
                 </button>
-                <p>默认生成详细温暖版；老师内部备忘与剩余课时绝不发给家长</p>
+                <p>老师内部备忘与剩余课时绝不发给家长；发送文案不会自动扣课时</p>
               </div>
+
+              {activeSlot.text && (
+                <section
+                  className="surface mobile-inline-preview"
+                  aria-label="移动端快捷预览与发送"
+                >
+                  <div className="preview-topbar">
+                    <div className="preview-heading">
+                      <h2>
+                        {feedbackKind === "before" ? "课前通知预览" : "课后反馈预览"}
+                      </h2>
+                      <span className="draft-source-pill">
+                        约 {activeSlot.text.replace(/\s+/g, "").length} 字
+                      </span>
+                    </div>
+                    {!locked && (
+                      <label className="inline-edit-toggle">
+                        <input
+                          type="checkbox"
+                          checked={inlineEditPreview}
+                          onChange={(e) => setInlineEditPreview(e.target.checked)}
+                        />
+                        <span>直接编辑</span>
+                      </label>
+                    )}
+                  </div>
+                  <div className="wechat-preview-frame">
+                    <div className="wechat-frame-header">
+                      <MessageCircle size={13} />
+                      <span>微信气泡预览</span>
+                      {activeSlot.copiedAt && !locked && (
+                        <span className="wechat-copied-tag">已复制 · 待确认发送</span>
+                      )}
+                    </div>
+                    <div className="wechat-bubble">
+                      {inlineEditPreview && !locked ? (
+                        <textarea
+                          className="desktop-preview-textarea"
+                          aria-label="家教快捷预览编辑"
+                          value={activeSlot.text}
+                          onChange={(e) =>
+                            updateActiveSlot({ text: e.target.value, copiedAt: null })
+                          }
+                        />
+                      ) : (
+                        <p className="desktop-preview-text">{activeSlot.text}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="desktop-preview-actions">
+                    <div className="desktop-preview-copy-row">
+                      <button
+                        type="button"
+                        className="wechat-share-btn wide"
+                        onClick={() => void handleWeChat()}
+                      >
+                        <MessageCircle size={16} />
+                        转发到微信
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary wide"
+                        onClick={handleCopy}
+                      >
+                        <Copy size={16} />
+                        {activeSlot.copiedAt ? "再次复制" : "复制文案"}
+                      </button>
+                    </div>
+                    {!locked && (
+                      <button
+                        type="button"
+                        className="primary wide cockpit-mark-btn"
+                        onClick={handleMarkSent}
+                      >
+                        标记已发送
+                      </button>
+                    )}
+                  </div>
+                </section>
+              )}
             </div>
 
             <aside className="desktop-draft-preview surface">
@@ -936,8 +1047,8 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                 <div className="preview-heading">
                   <h2>{feedbackKind === "before" ? "课前通知预览" : "家长反馈预览"}</h2>
                   <span className="draft-source-pill">
-                    {activeLesson.text
-                      ? `约 ${activeLesson.text.replace(/\s+/g, "").length} 字`
+                    {activeSlot.text
+                      ? `约 ${activeSlot.text.replace(/\s+/g, "").length} 字`
                       : "家教模板"}
                   </span>
                 </div>
@@ -951,7 +1062,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       />
                       <span>轻图标</span>
                     </label>
-                    {activeLesson.text && (
+                    {activeSlot.text && (
                       <label className="inline-edit-toggle">
                         <input
                           type="checkbox"
@@ -965,32 +1076,22 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                 )}
               </div>
 
-              {feedbackKind === "after" && activeLesson.angleId && (
-                <div className="v2-meta-badges">
-                  <span className="v2-mini-pill">
-                    视角 ·{" "}
-                    {NARRATIVE_ANGLES.find((a) => a.id === activeLesson.angleId)
-                      ?.shortLabel || activeLesson.angleId}
-                  </span>
-                </div>
-              )}
-
               <div className="wechat-preview-frame">
                 <div className="wechat-frame-header">
                   <MessageCircle size={13} />
                   <span>微信长文气泡预览</span>
-                  {activeLesson.copiedAt && !locked && (
+                  {activeSlot.copiedAt && !locked && (
                     <span className="wechat-copied-tag">已复制 · 待确认发送</span>
                   )}
                 </div>
                 <div className="wechat-bubble">
-                  {inlineEditPreview && activeLesson.text && !locked ? (
+                  {inlineEditPreview && activeSlot.text && !locked ? (
                     <textarea
                       className="desktop-preview-textarea"
                       aria-label="桌面家教预览微调"
-                      value={activeLesson.text}
+                      value={activeSlot.text}
                       onChange={(e) =>
-                        updateLesson({
+                        updateActiveSlot({
                           text: e.target.value,
                           copiedAt: null,
                         })
@@ -998,23 +1099,17 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                     />
                   ) : (
                     <p
-                      className={`desktop-preview-text ${!activeLesson.text ? "is-empty" : ""}`}
+                      className={`desktop-preview-text ${!activeSlot.text ? "is-empty" : ""}`}
                     >
-                      {activeLesson.text ||
-                        `填写左侧本节课内容后，点击「${feedbackKind === "before" ? "生成课前通知" : "生成家长反馈"}」。`}
+                      {activeSlot.text ||
+                        `填写左侧本节课内容后，点击「${feedbackKind === "before" ? "生成课前通知" : "生成课后反馈"}」。`}
                     </p>
                   )}
                 </div>
               </div>
 
-              {activeLesson.text && (
+              {activeSlot.text && (
                 <div className="desktop-preview-actions">
-                  {!locked && feedbackKind === "after" && (
-                    <RefineBar
-                      disabled={locked || !activeLesson.text.trim()}
-                      onRefine={refineTutoring}
-                    />
-                  )}
                   <div className="desktop-preview-copy-row">
                     <button
                       className="wechat-share-btn wide"
@@ -1025,7 +1120,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                     </button>
                     <button className="secondary wide" onClick={handleCopy}>
                       <Copy size={16} />
-                      {activeLesson.copiedAt ? "再次复制" : "复制反馈"}
+                      {activeSlot.copiedAt ? "再次复制" : "复制反馈"}
                     </button>
                   </div>
                   {!locked && (
@@ -1033,15 +1128,30 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       className="primary wide cockpit-mark-btn"
                       onClick={handleMarkSent}
                     >
-                      标记已发送（课时 +1）
+                      标记已发送
                     </button>
                   )}
-                  <button
-                    className="text-button preview-edit-link"
-                    onClick={() => setStage("review")}
-                  >
-                    编辑与调整语气
-                  </button>
+                  {!locked && feedbackKind === "after" && (
+                    <details className="review-more preview-adjust-details">
+                      <summary>
+                        调整文案
+                        <ChevronDown size={15} />
+                      </summary>
+                      <div className="preview-adjust-body">
+                        <RefineBar
+                          disabled={locked || !activeSlot.text.trim()}
+                          onRefine={refineTutoring}
+                        />
+                        <button
+                          type="button"
+                          className="text-button preview-edit-link"
+                          onClick={() => setStage("review")}
+                        >
+                          更多篇幅 / 语气设置
+                        </button>
+                      </div>
+                    </details>
+                  )}
                 </div>
               )}
             </aside>
@@ -1053,10 +1163,16 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
             <section className="surface review-panel">
               <div className="section-heading">
                 <div className="review-title-group">
-                  <h2>{locked ? "已发送反馈" : "复制与发送"}</h2>
+                  <h2>
+                    {locked
+                      ? feedbackKind === "before"
+                        ? "已发送课前通知"
+                        : "已发送反馈"
+                      : "复制与发送"}
+                  </h2>
                   <span className="draft-source-pill">
-                    {activeLesson.text
-                      ? `约 ${activeLesson.text.replace(/\s+/g, "").length} 字`
+                    {activeSlot.text
+                      ? `约 ${activeSlot.text.replace(/\s+/g, "").length} 字`
                       : "家教模板"}
                   </span>
                 </div>
@@ -1076,7 +1192,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                   <div className="wechat-frame-header">
                     <MessageCircle size={13} />
                     <span>微信长文气泡预览 · 可直接微调</span>
-                    {activeLesson.copiedAt && !locked && (
+                    {activeSlot.copiedAt && !locked && (
                       <span className="wechat-copied-tag">已复制 · 待确认发送</span>
                     )}
                   </div>
@@ -1084,12 +1200,12 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                     <textarea
                       className="feedback-text tutoring-feedback-text"
                       aria-label="家教反馈文案"
-                      value={activeLesson.text}
-                      placeholder="可返回上一页生成草稿，或直接编写反馈。"
+                      value={activeSlot.text}
+                      placeholder="可返回上一页生成草稿，或直接编写文案。"
                       onChange={(e) =>
-                        updateLesson({
+                        updateActiveSlot({
                           text: e.target.value,
-                          status: activeLesson.status === "已发送" ? "已发送" : "待发送",
+                          status: activeSlot.status === "已发送" ? "已发送" : "待发送",
                           copiedAt: null,
                         })
                       }
@@ -1099,30 +1215,30 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                 <button
                   type="button"
                   className="wechat-share-btn wide review-wechat-btn"
-                  disabled={!activeLesson.text.trim()}
+                  disabled={!activeSlot.text.trim()}
                   onClick={() => void handleWeChat()}
                 >
                   <MessageCircle size={16} />
                   转发到微信
                 </button>
-                <div className="draft-actions primary-tools">
-                  <button type="button" onClick={() => generateDraft()}>
-                    <RotateCcw size={15} />
-                    重新生成
-                  </button>
-                </div>
-                {feedbackKind === "after" && (
-                  <RefineBar
-                    disabled={locked || !activeLesson.text.trim()}
-                    onRefine={refineTutoring}
-                  />
-                )}
                 <details className="review-more">
                   <summary>
-                    调整文案（语气 / 篇幅 / 表情）
+                    调整文案
                     <ChevronDown size={16} />
                   </summary>
                   <div className="feedback-controls">
+                    <div className="draft-actions primary-tools">
+                      <button type="button" onClick={() => generateDraft()}>
+                        <RotateCcw size={15} />
+                        重新生成
+                      </button>
+                    </div>
+                    {feedbackKind === "after" && (
+                      <RefineBar
+                        disabled={locked || !activeSlot.text.trim()}
+                        onRefine={refineTutoring}
+                      />
+                    )}
                     <div className="draft-options">
                       <label>
                         篇幅
@@ -1139,17 +1255,18 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                               data.settings.emoji,
                               !!data.settings.sectionIcons,
                             );
+                            const now = new Date().toISOString();
                             persist({
                               ...data,
                               settings: { ...data.settings, length: nextLen },
                               lessons: data.lessons.map((l) =>
                                 l.id === activeLesson.id
-                                  ? {
-                                      ...l,
-                                      text,
-                                      copiedAt: null,
-                                      updatedAt: new Date().toISOString(),
-                                    }
+                                  ? patchTutoringSlot(
+                                      l,
+                                      feedbackKind,
+                                      { text, copiedAt: null },
+                                      now,
+                                    )
                                   : l,
                               ),
                             });
@@ -1174,17 +1291,18 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                               data.settings.emoji,
                               !!data.settings.sectionIcons,
                             );
+                            const now = new Date().toISOString();
                             persist({
                               ...data,
                               settings: { ...data.settings, style: nextStyle },
                               lessons: data.lessons.map((l) =>
                                 l.id === activeLesson.id
-                                  ? {
-                                      ...l,
-                                      text,
-                                      copiedAt: null,
-                                      updatedAt: new Date().toISOString(),
-                                    }
+                                  ? patchTutoringSlot(
+                                      l,
+                                      feedbackKind,
+                                      { text, copiedAt: null },
+                                      now,
+                                    )
                                   : l,
                               ),
                             });
@@ -1225,23 +1343,29 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                         checked={data.settings.emoji}
                         onChange={(e) => {
                           const nextEmoji = e.target.checked;
-                          const nextLessons = data.lessons.map((l) =>
-                            l.id === activeLesson.id && l.text.trim()
-                              ? {
-                                  ...l,
-                                  text: buildTextForKind(
-                                    activeStudent,
-                                    l,
-                                    feedbackKind,
-                                    data.settings.style,
-                                    data.settings.length,
-                                    nextEmoji,
-                                    !!data.settings.sectionIcons,
-                                  ),
-                                  copiedAt: null,
-                                }
-                              : l,
-                          );
+                          const now = new Date().toISOString();
+                          const nextLessons = data.lessons.map((l) => {
+                            if (l.id !== activeLesson.id) return l;
+                            const slot = readTutoringSlot(l, feedbackKind);
+                            if (!slot.text.trim()) return l;
+                            return patchTutoringSlot(
+                              l,
+                              feedbackKind,
+                              {
+                                text: buildTextForKind(
+                                  activeStudent,
+                                  l,
+                                  feedbackKind,
+                                  data.settings.style,
+                                  data.settings.length,
+                                  nextEmoji,
+                                  !!data.settings.sectionIcons,
+                                ),
+                                copiedAt: null,
+                              },
+                              now,
+                            );
+                          });
                           persist({
                             ...data,
                             settings: { ...data.settings, emoji: nextEmoji },
@@ -1258,26 +1382,26 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
             <div className="sticky-action send-actions">
               <button
                 className="secondary wide"
-                disabled={!activeLesson.text.trim()}
+                disabled={!activeSlot.text.trim()}
                 onClick={handleCopy}
               >
                 <Copy size={17} />
-                {activeLesson.copiedAt ? "再次复制" : "复制反馈"}
+                {activeSlot.copiedAt ? "再次复制" : "复制反馈"}
               </button>
               {!locked ? (
                 <button
                   className="primary wide cockpit-mark-btn"
-                  disabled={!activeLesson.text.trim()}
+                  disabled={!activeSlot.text.trim()}
                   onClick={handleMarkSent}
                 >
-                  标记已发送（课时 +1）
+                  标记已发送
                 </button>
               ) : (
                 <button className="primary wide" onClick={() => setView("home")}>
                   返回家教工作台
                 </button>
               )}
-              <p>复制或转发不代表已发送，请发给家长后再手动标记。</p>
+              <p>复制或转发不代表已发送；发送文案不会自动加减课时。</p>
             </div>
           </>
         )}

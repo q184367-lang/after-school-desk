@@ -52,7 +52,9 @@ it("连续处理五名虚拟学生：各科保存、复制不发送、手动标�
       ) as HTMLButtonElement;
       expect(donePill).not.toBeNull();
       await act(async () => donePill.click());
-      await act(async () => button("AI 生成反馈").click());
+      const genBtn =
+        button("AI 生成反馈") || button("用本地模板生成");
+      await act(async () => genBtn.click());
       expect(host.querySelector('[aria-label="反馈文案"]')).not.toBeNull();
       await act(async () => button("复制反馈").click());
       const before = JSON.parse(localStorage.getItem(STORAGE)!).feedbacks;

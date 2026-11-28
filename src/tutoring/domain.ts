@@ -64,6 +64,15 @@ export interface TutoringSubjectEntry {
   advice: string;
 }
 
+export type TutoringDraftKind = "after" | "before";
+
+export interface TutoringDraftSlot {
+  text: string;
+  status: TutoringStatus;
+  copiedAt: string | null;
+  sentAt: string | null;
+}
+
 export interface TutoringLesson {
   id: string;
   mode: "tutoring";
@@ -78,12 +87,97 @@ export interface TutoringLesson {
   careNote: string;
   /** Teacher-only prep note for next lesson. Never exported to parent text. */
   teacherMemo: string;
+  /** After-lesson feedback ("课后反馈") draft & send state. */
   text: string;
   angleId?: string;
   status: TutoringStatus;
   copiedAt: string | null;
   sentAt: string | null;
+  /** Separate pre-lesson notice ("课前通知") draft & send state. */
+  preNoticeText?: string;
+  preNoticeStatus?: TutoringStatus;
+  preNoticeCopiedAt?: string | null;
+  preNoticeSentAt?: string | null;
+  /** Explicit teacher confirmation that this lesson was delivered and counted toward completedLessons. */
+  lessonCounted?: boolean;
   updatedAt: string;
+}
+
+export function readTutoringSlot(
+  lesson: TutoringLesson,
+  kind: TutoringDraftKind,
+): TutoringDraftSlot {
+  if (kind === "before") {
+    return {
+      text: lesson.preNoticeText ?? "",
+      status: lesson.preNoticeStatus ?? "未记录",
+      copiedAt: lesson.preNoticeCopiedAt ?? null,
+      sentAt: lesson.preNoticeSentAt ?? null,
+    };
+  }
+  return {
+    text: lesson.text,
+    status: lesson.status,
+    copiedAt: lesson.copiedAt,
+    sentAt: lesson.sentAt,
+  };
+}
+
+export function patchTutoringSlot(
+  lesson: TutoringLesson,
+  kind: TutoringDraftKind,
+  patch: Partial<TutoringDraftSlot>,
+  now = new Date().toISOString(),
+): TutoringLesson {
+  if (kind === "before") {
+    return {
+      ...lesson,
+      ...(patch.text !== undefined ? { preNoticeText: patch.text } : {}),
+      ...(patch.status !== undefined ? { preNoticeStatus: patch.status } : {}),
+      ...(patch.copiedAt !== undefined
+        ? { preNoticeCopiedAt: patch.copiedAt }
+        : {}),
+      ...(patch.sentAt !== undefined ? { preNoticeSentAt: patch.sentAt } : {}),
+      updatedAt: now,
+    };
+  }
+  return {
+    ...lesson,
+    ...(patch.text !== undefined ? { text: patch.text } : {}),
+    ...(patch.status !== undefined ? { status: patch.status } : {}),
+    ...(patch.copiedAt !== undefined ? { copiedAt: patch.copiedAt } : {}),
+    ...(patch.sentAt !== undefined ? { sentAt: patch.sentAt } : {}),
+    updatedAt: now,
+  };
+}
+
+/**
+ * Explicitly registers or undoes lesson delivery count for a single lesson.
+ * Sending pre-lesson notices or after-lesson feedback NEVER mutates completedLessons.
+ */
+export function toggleLessonCountedState(
+  data: TutoringData,
+  lessonId: string,
+  now = new Date().toISOString(),
+): { next: TutoringData; counted: boolean } | null {
+  const lesson = data.lessons.find((l) => l.id === lessonId);
+  if (!lesson) return null;
+  const counted = !lesson.lessonCounted;
+  const delta = counted ? 1 : -1;
+  return {
+    counted,
+    next: {
+      ...data,
+      lessons: data.lessons.map((l) =>
+        l.id === lessonId ? { ...l, lessonCounted: counted, updatedAt: now } : l,
+      ),
+      students: data.students.map((s) =>
+        s.id === lesson.studentId
+          ? { ...s, completedLessons: Math.max(0, s.completedLessons + delta) }
+          : s,
+      ),
+    },
+  };
 }
 
 export interface TutoringData {
@@ -127,6 +221,11 @@ export function blankLesson(student: TutoringStudent, date = today()): TutoringL
     status: "未记录",
     copiedAt: null,
     sentAt: null,
+    preNoticeText: "",
+    preNoticeStatus: "未记录",
+    preNoticeCopiedAt: null,
+    preNoticeSentAt: null,
+    lessonCounted: false,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -198,6 +297,11 @@ export function initialTutoringData(): TutoringData {
         status: "已发送",
         copiedAt: now,
         sentAt: now,
+        preNoticeText: "",
+        preNoticeStatus: "未记录",
+        preNoticeCopiedAt: null,
+        preNoticeSentAt: null,
+        lessonCounted: true,
         updatedAt: now,
       },
       {
@@ -224,6 +328,11 @@ export function initialTutoringData(): TutoringData {
         status: "未记录",
         copiedAt: null,
         sentAt: null,
+        preNoticeText: "",
+        preNoticeStatus: "未记录",
+        preNoticeCopiedAt: null,
+        preNoticeSentAt: null,
+        lessonCounted: false,
         updatedAt: now,
       },
     ],

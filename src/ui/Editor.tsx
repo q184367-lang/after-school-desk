@@ -2,7 +2,6 @@ import { appendVoiceTranscript } from "../voice-input";
 import {
   applyLocalStyleNuance,
   hasActiveStyleProfile,
-  NARRATIVE_ANGLES,
   pickNarrativeAngle,
 } from "../voice-style";
 import { VoiceMicButton } from "./VoiceMicButton";
@@ -83,7 +82,9 @@ export function Editor({
     notify,
     error,
     readOnly,
+    aiOnline,
   } = useWorkbench();
+  const [mobileInlineEdit, setMobileInlineEdit] = useState(false);
   const student = data.students.find((s) => s.id === selection.id),
     f =
       data.feedbacks[key(selection.id, selection.date)] ||
@@ -864,12 +865,116 @@ export function Editor({
               <button
                 className="primary wide"
                 disabled={locked || busy || readOnly}
-                onClick={generateAI}
+                onClick={aiOnline === false ? () => void generateTemplate() : generateAI}
               >
-                {busy ? "AI 正在生成反馈…" : "AI 生成反馈"}
+                {busy
+                  ? "正在生成反馈…"
+                  : aiOnline === false
+                    ? "用本地模板生成"
+                    : "AI 生成反馈"}
               </button>
-              <p>点击后立即使用 AI 生成，生成不代表已发送</p>
+              <p>
+                {aiOnline === false
+                  ? "未连 AI，直接用本地模板生成；生成不代表已发送"
+                  : "点击后立即生成（AI 不可用时自动切回本地模板），生成不代表已发送"}
+              </p>
             </div>
+            {f.text && (
+              <section
+                className="surface mobile-inline-preview"
+                aria-label="移动端快捷预览与发送"
+              >
+                <div className="preview-topbar">
+                  <div className="preview-heading">
+                    <h2>反馈预览</h2>
+                    {f.draftSource && (
+                      <span className="draft-source-pill">
+                        {f.draftSource === "ai" ? "AI 生成" : "本地模板"}
+                      </span>
+                    )}
+                  </div>
+                  {!locked && (
+                    <label className="inline-edit-toggle">
+                      <input
+                        type="checkbox"
+                        disabled={busy || readOnly}
+                        checked={mobileInlineEdit}
+                        onChange={(e) => setMobileInlineEdit(e.target.checked)}
+                      />
+                      <span>直接编辑</span>
+                    </label>
+                  )}
+                </div>
+                {stale && (
+                  <p className="preview-stale-note" role="status">
+                    记录已更新，请重新生成或微调后再复制发送。
+                  </p>
+                )}
+                <div className="wechat-preview-frame">
+                  <div className="wechat-frame-header">
+                    <MessageCircle size={13} />
+                    <span>微信消息预览</span>
+                    {f.copiedAt && !locked && (
+                      <span className="wechat-copied-tag">已复制 · 待确认发送</span>
+                    )}
+                  </div>
+                  <div className="wechat-bubble">
+                    {mobileInlineEdit && !locked ? (
+                      <textarea
+                        className="desktop-preview-textarea"
+                        aria-label="快捷预览编辑"
+                        disabled={busy || readOnly}
+                        value={f.text}
+                        onChange={(e) => editText(e.target.value)}
+                      />
+                    ) : (
+                      <p className="desktop-preview-text">{f.text}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="desktop-preview-actions">
+                  <div className="desktop-preview-copy-row">
+                    <button
+                      type="button"
+                      className="wechat-share-btn wide"
+                      disabled={!f.text.trim() || stale || busy}
+                      onClick={() => void shareToWeChat()}
+                    >
+                      <MessageCircle size={16} />
+                      转发到微信
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary wide"
+                      disabled={!f.text.trim() || stale || busy}
+                      onClick={() => void copy()}
+                    >
+                      <Copy size={16} />
+                      {f.copiedAt ? "再次复制" : "复制反馈"}
+                    </button>
+                  </div>
+                  {!locked ? (
+                    <button
+                      type="button"
+                      className="primary wide cockpit-mark-btn"
+                      disabled={!f.text.trim() || stale || busy || readOnly}
+                      onClick={markAndNext}
+                    >
+                      标记已发送并下一位
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="primary wide cockpit-mark-btn"
+                      disabled={index >= roster.length - 1}
+                      onClick={() => move(1)}
+                    >
+                      处理下一位学生
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
           </div>
           <DesktopPreviewCard
             f={f}
@@ -879,7 +984,6 @@ export function Editor({
             readOnly={readOnly}
             canMoveNext={index < roster.length - 1}
             nextPending={nextPending}
-            hasStyleProfile={hasActiveStyleProfile(data.settings.styleProfile)}
             onEditText={(text) => editText(text)}
             onPolish={() => void polish()}
             onRefine={(instruction) => void refineDraft(instruction)}
@@ -904,23 +1008,20 @@ export function Editor({
                     {f.draftSource === "ai" ? "AI 生成" : "本地模板"}
                   </span>
                 )}
-                {f.angleId && (
-                  <span className="v2-mini-pill">
-                    视角 ·{" "}
-                    {NARRATIVE_ANGLES.find((a) => a.id === f.angleId)?.shortLabel ||
-                      f.angleId}
-                  </span>
-                )}
-                {hasActiveStyleProfile(data.settings.styleProfile) && (
-                  <span className="v2-mini-pill">已套用我的文风</span>
-                )}
               </div>
               <span>可直接编辑</span>
             </div>
             <fieldset disabled={locked || busy || readOnly}>
               {stale && (
                 <div className="stale-warning" role="alert">
-                  记录已更新，当前草稿可能过期。请更新草稿或人工修改文案，再复制发送。
+                  <span>记录已更新，当前草稿可能过期。请更新草稿或人工修改文案，再复制发送。</span>
+                  <button
+                    type="button"
+                    className="secondary stale-refresh-btn"
+                    onClick={generateTemplate}
+                  >
+                    更新草稿
+                  </button>
                 </div>
               )}
               {parentReviewNotes(f.record).map((note) => (
@@ -955,47 +1056,47 @@ export function Editor({
                 <MessageCircle size={16} />
                 转发到微信
               </button>
-              <div className="draft-actions primary-tools">
-                <button
-                  className="ai-polish-action"
-                  onClick={() => void polish()}
-                  disabled={busy || !f.text.trim()}
-                >
-                  <Sparkles size={15} />
-                  {busy ? "处理中…" : "AI 润色"}
-                </button>
-                <button onClick={generateTemplate}>
-                  <RotateCcw size={15} />
-                  {stale ? "更新草稿" : "换个说法"}
-                </button>
-                <button
-                  disabled={
-                    !f.teacherDraft?.text || f.teacherDraft.text === f.text
-                  }
-                  onClick={() => {
-                    try {
-                      if (put(restoreTeacherDraft(f)))
-                        notify("已恢复我的改稿，请核对后复制");
-                    } catch (e) {
-                      notify(String(e));
-                    }
-                  }}
-                >
-                  <RotateCcw size={15} />
-                  恢复我的改稿
-                </button>
-              </div>
-              <RefineBar
-                disabled={locked || readOnly || !f.text.trim()}
-                busy={busy}
-                onRefine={(instruction) => void refineDraft(instruction)}
-              />
               <details className="review-more">
                 <summary>
                   调整文案
                   <ChevronDown size={16} />
                 </summary>
                 <div className="feedback-controls">
+                  <div className="draft-actions primary-tools">
+                    <button
+                      className="ai-polish-action"
+                      onClick={() => void polish()}
+                      disabled={busy || !f.text.trim()}
+                    >
+                      <Sparkles size={15} />
+                      {busy ? "处理中…" : "AI 润色"}
+                    </button>
+                    <button onClick={generateTemplate}>
+                      <RotateCcw size={15} />
+                      换个说法
+                    </button>
+                    <button
+                      disabled={
+                        !f.teacherDraft?.text || f.teacherDraft.text === f.text
+                      }
+                      onClick={() => {
+                        try {
+                          if (put(restoreTeacherDraft(f)))
+                            notify("已恢复我的改稿，请核对后复制");
+                        } catch (e) {
+                          notify(String(e));
+                        }
+                      }}
+                    >
+                      <RotateCcw size={15} />
+                      恢复我的改稿
+                    </button>
+                  </div>
+                  <RefineBar
+                    disabled={locked || readOnly || !f.text.trim()}
+                    busy={busy}
+                    onRefine={(instruction) => void refineDraft(instruction)}
+                  />
                   <div className="draft-options">
                     <label>
                       篇幅

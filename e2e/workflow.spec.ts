@@ -38,7 +38,7 @@ async function first(page: Page) {
     .click();
 }
 async function generate(page: Page) {
-  await page.getByRole("button", { name: "AI 生成反馈", exact: true }).click();
+  await page.getByRole("button", { name: /^(AI 生成反馈|用本地模板生成)$/ }).click();
   if ((page.viewportSize()?.width || 0) >= 1100) await page.getByRole("button", {name:"编辑与复制反馈", exact:true}).click();
   await expect(page.getByRole("textbox", { name: "反馈文案" })).toBeVisible();
 }
@@ -49,6 +49,13 @@ async function review(page: Page) {
 }
 test("首次点击直接生成 AI 文案，随后润色使用修改后的文案", async ({ page }) => {
   const operations: any[] = [];
+  await page.route("**/api/ai/status", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ configured: true }),
+    }),
+  );
   await page.route("**/api/polish", async (route) => {
     const body = route.request().postDataJSON();
     operations.push(body);
@@ -68,6 +75,7 @@ test("首次点击直接生成 AI 文案，随后润色使用修改后的文案"
   await expect(page.getByLabel("反馈文案")).toHaveValue("AI生成的反馈");
   await expect(page.getByText("AI 生成", { exact: true })).toBeVisible();
   await page.getByLabel("反馈文案").fill("老师修改过的反馈");
+  await page.locator(".review-more > summary").click();
   await page.getByRole("button", { name: "AI 润色", exact: true }).click();
   await page.getByRole("button", { name: "替换", exact: true }).click();
   await expect(page.getByLabel("反馈文案")).toHaveValue("AI润色后的反馈");
@@ -98,9 +106,9 @@ test("自动连接失败或访问口令错误时给出具体提示并保留原�
       body: JSON.stringify({ error: "服务访问口令不正确" }),
     }),
   );
+  await page.locator(".review-more > summary").click();
   await page.getByRole("button", { name: "AI 润色", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("本机服务需要验证");
-  await page.locator(".review-more > summary").click();
   await page.getByText("本地服务连接设置", { exact: true }).click();
   await page.getByLabel("AI服务访问口令").fill("wrong-token");
   const requested = page.waitForResponse((response) =>
@@ -175,6 +183,7 @@ test("记录修改后阻止发送、恢复上一版保留文案与观察", async
   await page.getByLabel("具体事件").fill("原始真实事件");
   await generate(page);
   await page.getByLabel("反馈文案").fill("老师人工修改后的文案");
+  await page.locator(".review-more > summary").click();
   await page.getByRole("button", { name: "换个说法", exact: true }).click();
   await page.getByRole("button", { name: "替换", exact: true }).click();
   await page.getByRole("button", { name: "恢复我的改稿", exact: true }).click();
@@ -321,7 +330,7 @@ test("AI失败保留原文、保存失败不会进入复制页", async ({ page }
       throw new DOMException("QuotaExceededError");
     };
   });
-  await page.getByRole("button", { name: "AI 生成反馈", exact: true }).click();
+  await page.getByRole("button", { name: /^(AI 生成反馈|用本地模板生成)$/ }).click();
   await expect(
     page.getByRole("alert").filter({ hasText: "保存失败" }),
   ).toContainText("保存失败");
@@ -466,7 +475,7 @@ test("未收到同步事件时也拒绝覆盖其他标签页写入，损坏数�
   });
   await expect(page.getByRole("alert")).toContainText("无法读取");
   await expect(
-    page.getByRole("button", { name: "AI 生成反馈" }),
+    page.getByRole("button", { name: /^(AI 生成反馈|用本地模板生成)$/ }),
   ).toBeDisabled();
   expect(
     await page.evaluate(() =>

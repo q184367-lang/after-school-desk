@@ -1230,6 +1230,187 @@
   }
 }
 
+/* Stage 1: Home compact progress pill */
+.home-progress-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
+}
+
+/* Stage 1: Tutoring independent lesson quota registration */
+.tutoring-quota-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.tutoring-count-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.tutoring-count-btn:hover {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+.tutoring-count-btn.is-counted {
+  background: #e6f6ec;
+  border-color: #b7e4c7;
+  color: #157a45;
+}
+
+[data-theme="dark"] .tutoring-count-btn.is-counted {
+  background: #183626;
+  border-color: #2c6447;
+  color: #6ce0a2;
+}
+
+/* Stage 1: Keep record-column action bar scoped so it NEVER overlaps preview */
+.record-layout .record-main-col .sticky-action {
+  position: static;
+  left: auto;
+  transform: none;
+  width: 100%;
+  margin: 16px 0 0;
+  padding: 12px 0 6px;
+  background: transparent;
+  backdrop-filter: none;
+  z-index: 2;
+}
+
+/* Stage 1: Desktop pinned preview viewport with scrollable bubble and fixed actions */
+@media (min-width: 1100px) {
+  .editing main:has(.record-layout) {
+    padding-bottom: 40px;
+  }
+
+  .record-layout .record-main-col .sticky-action {
+    position: sticky;
+    bottom: 0;
+    padding: 12px 0 10px;
+    background: var(--page);
+  }
+
+  .desktop-draft-preview {
+    top: 76px;
+    max-height: calc(100vh - 96px);
+    overflow: hidden;
+  }
+
+  .desktop-draft-preview .wechat-preview-frame {
+    flex: 1 1 auto;
+    min-height: 110px;
+    overflow-y: auto;
+  }
+
+  .desktop-draft-preview .desktop-preview-actions {
+    flex-shrink: 0;
+  }
+
+  .mobile-inline-preview {
+    display: none;
+  }
+}
+
+/* Stage 1: Mobile in-flow preview card (visible directly in record flow) */
+.mobile-inline-preview {
+  margin-top: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Stage 1: Folded 调整文案 drawer inside preview */
+.preview-adjust-details {
+  margin-top: 2px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+.preview-adjust-details > summary {
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--secondary);
+}
+
+.preview-adjust-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+/* Stage 1: Single-row per subject with horizontal full-label status pills (390px & desktop) */
+.subject-matrix {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.subject-matrix-tile {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+}
+
+.matrix-tile-head {
+  flex-shrink: 0;
+}
+
+.matrix-status-dot {
+  display: none;
+}
+
+.matrix-pills {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.matrix-pill {
+  padding: 5px 10px;
+  font-size: 12px;
+  min-height: 32px;
+  white-space: nowrap;
+}
+
+@media (max-width: 699px) {
+  .subject-matrix-tile {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .matrix-pills {
+    gap: 4px;
+  }
+
+  .matrix-pill {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+}
+
+
 
 
 

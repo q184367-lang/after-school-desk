@@ -1,17 +1,23 @@
 // @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vitest";
 import { STORAGE } from "../src/domain";
 import {
   bootTutoringData,
   initialTutoringData,
   latestMemoForStudent,
+  patchTutoringSlot,
+  readTutoringSlot,
   saveTutoringData,
+  toggleLessonCountedState,
   TUTORING_STORAGE,
 } from "../src/tutoring/domain";
 import {
   createPreLessonNotice,
   createTutoringFeedback,
 } from "../src/tutoring/feedback";
+import { TutoringApp } from "../src/tutoring/TutoringApp";
 
 describe("家教工作台 Demo（多科 + 温暖长反馈）", () => {
   it("家教存储键与晚托存储键物理隔离", () => {
@@ -141,5 +147,146 @@ describe("家教工作台 Demo（多科 + 温暖长反馈）", () => {
     const icons = createPreLessonNotice(student, lesson, true);
     expect(icons).toContain("📚 本节目标：");
     expect(icons).toContain("🎒 课前准备：");
+  });
+
+  it("阶段 1 验收：课前通知与课后反馈分槽存储，切页与重复点击绝不覆盖草稿，且发送不误计课时", async () => {
+    localStorage.removeItem(TUTORING_STORAGE);
+    const data = initialTutoringData();
+    const draftLesson = data.lessons[1]; // 陈一诺 第 5 次课（未发送，未记课时）
+
+    // 1) Pure slot isolation & independent lesson counting
+    const withAfter = patchTutoringSlot(draftLesson, "after", {
+      text: "老师手写的课后反馈草稿",
+      status: "待发送",
+    });
+    const withBoth = patchTutoringSlot(withAfter, "before", {
+      text: "老师手写的课前通知草稿",
+      status: "已发送",
+      sentAt: new Date().toISOString(),
+    });
+    expect(readTutoringSlot(withBoth, "after").text).toBe("老师手写的课后反馈草稿");
+    expect(readTutoringSlot(withBoth, "after").status).toBe("待发送");
+    expect(readTutoringSlot(withBoth, "before").text).toBe("老师手写的课前通知草稿");
+    expect(readTutoringSlot(withBoth, "before").status).toBe("已发送");
+
+    const counted = toggleLessonCountedState(data, draftLesson.id)!;
+    expect(counted.counted).toBe(true);
+    expect(counted.next.students.find((s) => s.id === "tut-s2")?.completedLessons).toBe(6);
+    const undone = toggleLessonCountedState(counted.next, draftLesson.id)!;
+    expect(undone.counted).toBe(false);
+    expect(undone.next.students.find((s) => s.id === "tut-s2")?.completedLessons).toBe(5);
+
+    // 2) Full React UI test with virtual student 陈一诺
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const notes: string[] = [];
+    await act(async () => {
+      root.render(createElement(TutoringApp, { notify: (m: string) => notes.push(m) }));
+    });
+
+    const btn = (text: string) =>
+      Array.from(host.querySelectorAll("button")).find((b) =>
+        b.textContent?.trim().includes(text),
+      ) as HTMLButtonElement | undefined;
+
+    // Open 陈一诺's draft lesson (second student card -> 记第 6 次课)
+    const startButtons = Array.from(host.querySelectorAll("button")).filter((b) =>
+      b.textContent?.includes("记第"),
+    ) as HTMLButtonElement[];
+    await act(async () => {
+      startButtons[1].click(); // 陈一诺 (initial completedLessons = 5)
+    });
+
+    // Generate after-lesson feedback, then manually edit it in preview
+    await act(async () => {
+      btn("生成课后反馈")!.click();
+    });
+    const editToggle = host.querySelector(
+      '.desktop-draft-preview input[type="checkbox"] + span',
+    );
+    const desktopEditBox = Array.from(
+      host.querySelectorAll(".desktop-draft-preview label"),
+    ).find((l) => l.textContent?.includes("就地微调"))?.querySelector("input") as HTMLInputElement;
+    expect(editToggle).toBeTruthy();
+    await act(async () => {
+      desktopEditBox.click();
+    });
+    const afterArea = host.querySelector(
+      'textarea[aria-label="桌面家教预览微调"]',
+    ) as HTMLTextAreaElement;
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )!.set!;
+    const handEditedAfter = "陈一诺手写课后反馈：绝不可被切页覆盖。";
+    await act(async () => {
+      setter.call(afterArea, handEditedAfter);
+      afterArea.dispatchEvent(new Event("input", { bubbles: true }));
+      afterArea.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    // Switch to 课前通知 -> MUST NOT overwrite after-lesson draft and starts empty
+    await act(async () => {
+      btn("课前通知")!.click();
+    });
+    expect(
+      host.querySelector(".desktop-draft-preview .desktop-preview-text")?.textContent,
+    ).not.toContain(handEditedAfter);
+
+    // Generate & mark 课前通知 as sent -> completedLessons MUST stay 5 (zero miscount!)
+    await act(async () => {
+      btn("生成课前通知")!.click();
+    });
+    const markBefore = Array.from(
+      host.querySelectorAll(".desktop-draft-preview button"),
+    ).find((b) => b.textContent?.trim() === "标记已发送") as HTMLButtonElement;
+    await act(async () => {
+      markBefore.click();
+    });
+    expect(host.textContent).toContain("已上 5/16 节");
+
+    // Switch back to 课后反馈 -> hand-edited draft is 100% preserved and still unlocked!
+    await act(async () => {
+      btn("课后反馈")!.click();
+    });
+    expect(
+      host.querySelector(".desktop-draft-preview .desktop-preview-text")?.textContent,
+    ).toBe(handEditedAfter);
+
+    // Repeat-clicking active tab 课后反馈 MUST NOT overwrite
+    await act(async () => {
+      btn("课后反馈")!.click();
+    });
+    expect(
+      host.querySelector(".desktop-draft-preview .desktop-preview-text")?.textContent,
+    ).toBe(handEditedAfter);
+
+    // Mark 课后反馈 as sent -> completedLessons STILL stays 5 (zero miscount!)
+    const markAfter = Array.from(
+      host.querySelectorAll(".desktop-draft-preview button"),
+    ).find((b) => b.textContent?.trim() === "标记已发送") as HTMLButtonElement;
+    await act(async () => {
+      markAfter.click();
+    });
+    expect(host.textContent).toContain("已上 5/16 节");
+
+    // Explicitly register delivered lesson -> completedLessons accurately becomes 6
+    await act(async () => {
+      btn("登记已授课")!.click();
+    });
+    expect(host.textContent).toContain("已上 6/16 节");
+
+    // Undo delivered lesson -> back to 5
+    await act(async () => {
+      btn("已记本节课时")!.click();
+    });
+    expect(host.textContent).toContain("已上 5/16 节");
+
+    await act(async () => {
+      root.unmount();
+    });
+    host.remove();
+    localStorage.removeItem(TUTORING_STORAGE);
   });
 });

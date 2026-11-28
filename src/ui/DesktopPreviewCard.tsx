@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { Copy, MessageCircle, Sparkles } from "lucide-react";
+import { ChevronDown, Copy, MessageCircle, Sparkles } from "lucide-react";
 import type { Feedback, Student } from "../domain";
-import { NARRATIVE_ANGLES } from "../voice-style";
 import { RefineBar } from "./RefineBar";
 
 export interface DesktopPreviewCardProps {
@@ -12,7 +11,6 @@ export interface DesktopPreviewCardProps {
   readOnly: boolean;
   canMoveNext: boolean;
   nextPending?: Student;
-  hasStyleProfile?: boolean;
   onEditText: (text: string) => void;
   onPolish: () => void;
   onRefine: (instruction: string) => void;
@@ -31,7 +29,6 @@ export function DesktopPreviewCard({
   readOnly,
   canMoveNext,
   nextPending,
-  hasStyleProfile,
   onEditText,
   onPolish,
   onRefine,
@@ -42,9 +39,6 @@ export function DesktopPreviewCard({
   onOpenReviewStage,
 }: DesktopPreviewCardProps) {
   const [inlineEditing, setInlineEditing] = useState(false);
-  const angleLabel = f.angleId
-    ? NARRATIVE_ANGLES.find((a) => a.id === f.angleId)?.shortLabel
-    : "";
 
   return (
     <aside className="desktop-draft-preview surface">
@@ -69,17 +63,6 @@ export function DesktopPreviewCard({
           </label>
         )}
       </div>
-
-      {(angleLabel || hasStyleProfile) && (
-        <div className="v2-meta-badges">
-          {angleLabel && (
-            <span className="v2-mini-pill">视角 · {angleLabel}</span>
-          )}
-          {hasStyleProfile && (
-            <span className="v2-mini-pill">已套用我的文风</span>
-          )}
-        </div>
-      )}
 
       {stale && (
         <p className="preview-stale-note" role="status">
@@ -106,7 +89,7 @@ export function DesktopPreviewCard({
             />
           ) : (
             <p className={`desktop-preview-text ${!f.text ? "is-empty" : ""}`}>
-              {f.text || "填写左侧记录后点击 AI 生成反馈，这里会以微信气泡样式实时预览。"}
+              {f.text || "填写左侧记录后生成反馈，这里会以微信气泡实时预览。"}
             </p>
           )}
         </div>
@@ -114,28 +97,6 @@ export function DesktopPreviewCard({
 
       {f.text && (
         <div className="desktop-preview-actions">
-          {!locked && (
-            <>
-              <div className="desktop-preview-tools">
-                <span className="muted">✨ 一句话精修</span>
-                <button
-                  type="button"
-                  className="text-button ai-polish-action"
-                  disabled={busy || readOnly || !f.text.trim()}
-                  onClick={onPolish}
-                >
-                  <Sparkles size={14} />
-                  {busy ? "处理中…" : "AI 润色"}
-                </button>
-              </div>
-              <RefineBar
-                disabled={readOnly || !f.text.trim()}
-                busy={busy}
-                onRefine={onRefine}
-              />
-            </>
-          )}
-
           <div className="desktop-preview-copy-row">
             <button
               className="wechat-share-btn wide"
@@ -171,6 +132,33 @@ export function DesktopPreviewCard({
             >
               处理下一位学生
             </button>
+          )}
+
+          {!locked && (
+            <details className="review-more preview-adjust-details">
+              <summary>
+                调整文案
+                <ChevronDown size={15} />
+              </summary>
+              <div className="preview-adjust-body">
+                <div className="desktop-preview-tools">
+                  <button
+                    type="button"
+                    className="text-button ai-polish-action"
+                    disabled={busy || readOnly || !f.text.trim()}
+                    onClick={onPolish}
+                  >
+                    <Sparkles size={14} />
+                    {busy ? "处理中…" : "AI 润色"}
+                  </button>
+                </div>
+                <RefineBar
+                  disabled={readOnly || !f.text.trim()}
+                  busy={busy}
+                  onRefine={onRefine}
+                />
+              </div>
+            </details>
           )}
 
           <button

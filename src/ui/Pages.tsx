@@ -48,29 +48,16 @@ export function Home() {
     <div className="page home-page">
       <div className="page-title">
         <h1>今日工作台</h1>
-        <span>{active.length} 位学生</span>
-      </div>
-      <p className="xiaofu-intro">让晚托老师少写反馈，多关注学生</p>
-      <div className="xiaofu-stats" aria-label="今日概览">
-        <div>
-          <span>今日进度</span>
-          <strong>
-            {sent}/{active.length}
-          </strong>
-          <small>实际已发送</small>
-        </div>
-        <div>
-          <span>常用学生</span>
-          <strong>{active.length}</strong>
-          <small>当前在托</small>
-        </div>
+        <span className="home-progress-pill" aria-label="今日发送进度">
+          已发 {sent}/{active.length}
+        </span>
       </div>
       {next && (
         <button
           className="primary wide xiaofu-start"
           onClick={() => open(next.id)}
         >
-          生成今日反馈 · {next.name}
+          继续记录 · {next.name}
         </button>
       )}
       <div className="growth-entry-links">
