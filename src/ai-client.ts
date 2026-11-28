@@ -15,7 +15,14 @@ export async function requestDailyAI(
   body: unknown,
   signal?: AbortSignal,
   token = "",
-): Promise<{ text: string; model?: string; fallback?: boolean; reason?: string; reviewNote?: string }> {
+): Promise<{
+  text: string;
+  model?: string;
+  fallback?: boolean;
+  reason?: string;
+  reviewNote?: string;
+  angleId?: string;
+}> {
   let response: Response;
   try {
     response = await fetch("/api/polish", {
@@ -67,6 +74,7 @@ export async function requestDailyAI(
   const fallback = result.source === "template" || result.fallback === true;
   return {
     text: result.text.trim(),
+    ...(typeof result.angleId === "string" ? { angleId: result.angleId } : {}),
     ...(fallback
       ? {
           fallback: true,

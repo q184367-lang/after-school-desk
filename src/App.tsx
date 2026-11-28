@@ -1,6 +1,7 @@
 import { TutoringApp } from "./tutoring/TutoringApp";
 import { ThemeControl, useTheme } from "./ui/ThemeControl";
 import { confirmLeave } from "./leave-guard";
+import { rememberAngle } from "./voice-style";
 import { GrowthProvider } from "./ui/GrowthContext";
 import { GrowthPage, WeeklyPage } from "./ui/GrowthPages";
 import { useEffect, useRef, useState } from "react";
@@ -172,9 +173,17 @@ export default function App() {
       return false;
     }
   };
-  const put = (f: Feedback) =>
-    save({
+  const put = (f: Feedback) => {
+    const prev = latest.current.feedbacks[key(f.studentId, f.date)];
+    const recentAngles =
+      f.angleId && f.angleId !== prev?.angleId
+        ? rememberAngle(latest.current.settings.recentAngles, f.angleId)
+        : latest.current.settings.recentAngles;
+    return save({
       ...latest.current,
+      ...(recentAngles !== latest.current.settings.recentAngles
+        ? { settings: { ...latest.current.settings, recentAngles } }
+        : {}),
       feedbacks: {
         ...latest.current.feedbacks,
         [key(f.studentId, f.date)]: {
@@ -183,6 +192,7 @@ export default function App() {
         },
       },
     });
+  };
   const markCopied = (id: string, when: string, text: string) => {
     const current = latest.current.feedbacks[key(id, when)];
     if (!current || current.text !== text) return false;

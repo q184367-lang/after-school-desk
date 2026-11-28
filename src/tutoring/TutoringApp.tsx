@@ -18,6 +18,11 @@ import {
 import { today, type Style } from "../domain";
 import { forwardToWeChat } from "../wechat-share";
 import { appendVoiceTranscript } from "../voice-input";
+import {
+  NARRATIVE_ANGLES,
+  pickNarrativeAngle,
+  rememberAngle,
+} from "../voice-style";
 import { timeLabel } from "../ui/Common";
 import { RefineBar } from "../ui/RefineBar";
 import { VoiceMicButton } from "../ui/VoiceMicButton";
@@ -223,10 +228,19 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
     length: "简短" | "详细",
     emoji: boolean,
     sectionIcons: boolean,
+    angleId?: string,
   ) =>
     kind === "before"
       ? createPreLessonNotice(student, lesson, sectionIcons)
-      : createTutoringFeedback(student, lesson, style, emoji, length, sectionIcons);
+      : createTutoringFeedback(
+          student,
+          lesson,
+          style,
+          emoji,
+          length,
+          sectionIcons,
+          angleId,
+        );
 
   const generateDraft = (
     overrideStyle?: Style,
@@ -241,6 +255,13 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
     const length = overrideLength ?? data.settings.length;
     const emoji = overrideEmoji ?? data.settings.emoji;
     const sectionIcons = overrideIcons ?? !!data.settings.sectionIcons;
+    const angle = pickNarrativeAngle(
+      activeLesson.sessionNumber +
+        activeStudent.name.charCodeAt(0) +
+        (data.settings.recentAngles?.length || 0),
+      data.settings.recentAngles || [],
+    );
+    const angleId = kind === "after" ? angle.id : undefined;
     const text = buildTextForKind(
       activeStudent,
       activeLesson,
@@ -249,17 +270,35 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
       length,
       emoji,
       sectionIcons,
+      angleId,
     );
-    updateLesson({
-      text,
-      status: activeLesson.status === "已发送" ? "已发送" : "待发送",
-      copiedAt: null,
+    const now = new Date().toISOString();
+    persist({
+      ...data,
+      settings: {
+        ...data.settings,
+        ...(angleId
+          ? { recentAngles: rememberAngle(data.settings.recentAngles, angleId) }
+          : {}),
+      },
+      lessons: data.lessons.map((l) =>
+        l.id === activeLesson.id
+          ? {
+              ...l,
+              text,
+              ...(angleId ? { angleId } : {}),
+              status: l.status === "已发送" ? "已发送" : "待发送",
+              copiedAt: null,
+              updatedAt: now,
+            }
+          : l,
+      ),
     });
     if (window.innerWidth < 1100) setStage("review");
     notify(
       kind === "before"
         ? "已生成课前通知草稿，请核对后发送"
-        : "已生成家教反馈草稿，请核对后发送",
+        : `已按「${angle.shortLabel}」视角生成家教反馈，请核对后发送`,
     );
   };
 
@@ -988,6 +1027,16 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                   </div>
                 )}
               </div>
+
+              {feedbackKind === "after" && activeLesson.angleId && (
+                <div className="v2-meta-badges">
+                  <span className="v2-mini-pill">
+                    视角 ·{" "}
+                    {NARRATIVE_ANGLES.find((a) => a.id === activeLesson.angleId)
+                      ?.shortLabel || activeLesson.angleId}
+                  </span>
+                </div>
+              )}
 
               <div className="wechat-preview-frame">
                 <div className="wechat-frame-header">

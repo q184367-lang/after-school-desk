@@ -1,4 +1,10 @@
 import { appendVoiceTranscript } from "../voice-input";
+import {
+  applyLocalStyleNuance,
+  hasActiveStyleProfile,
+  NARRATIVE_ANGLES,
+  pickNarrativeAngle,
+} from "../voice-style";
 import { VoiceMicButton } from "./VoiceMicButton";
 import { RefineBar } from "./RefineBar";
 import { DesktopPreviewCard } from "./DesktopPreviewCard";
@@ -180,7 +186,11 @@ export function Editor({
     if (!(await confirmHandEdit(latest.current))) return;
     const current = latest.current;
     try {
-      let text = template(
+      const angle = pickNarrativeAngle(
+        (current.generationCount || 0) + student.name.charCodeAt(0),
+        data.settings.recentAngles || [],
+      );
+      const rawText = template(
         student.name,
         current,
         style,
@@ -189,10 +199,12 @@ export function Editor({
         length,
         true,
       );
+      const text = applyLocalStyleNuance(rawText, data.settings.styleProfile);
       if (
         put({
           ...readyDraft(current, text),
           draftSource: "template",
+          angleId: angle.id,
           generationCount: (current.generationCount || 0) + 1,
         })
       ) {
@@ -224,14 +236,20 @@ export function Editor({
     let failure: Error | null = null;
     let aiText = "";
     let model = "";
+    let angleId = "";
     let fallback = false;
     let authProblem = false;
+    const activeStyleProfile = hasActiveStyleProfile(data.settings.styleProfile)
+      ? data.settings.styleProfile
+      : undefined;
     try {
       const result = await requestDailyAI(
         {
           name: student.name,
           feedback: source,
           recentFeedbacks: recentSources,
+          recentAngles: data.settings.recentAngles || [],
+          ...(activeStyleProfile ? { styleProfile: activeStyleProfile } : {}),
           style,
           emoji: data.settings.emoji,
           operation: "generate",
@@ -242,6 +260,7 @@ export function Editor({
       );
       aiText = result.text;
       model = result.model || "";
+      angleId = result.angleId || "";
       fallback = !!result.fallback;
       authProblem = result.reason === "MODEL_AUTH_ERROR";
     } catch (error) {
@@ -267,22 +286,35 @@ export function Editor({
       return;
     }
     try {
-      const localText = template(
-        student.name,
-        current,
-        style,
-        data.settings.emoji,
-        current.generationCount || 0,
-        length,
-        true,
+      const fallbackAngle = pickNarrativeAngle(
+        (current.generationCount || 0) + student.name.charCodeAt(0),
+        data.settings.recentAngles || [],
+      );
+      const localText = applyLocalStyleNuance(
+        template(
+          student.name,
+          current,
+          style,
+          data.settings.emoji,
+          current.generationCount || 0,
+          length,
+          true,
+        ),
+        data.settings.styleProfile,
       );
       const usedTemplate = fallback || !aiText;
-      const text = usedTemplate ? (fallback && aiText ? aiText : localText) : aiText;
+      const text = usedTemplate
+        ? fallback && aiText
+          ? aiText
+          : localText
+        : aiText;
+      const usedAngleId = angleId || fallbackAngle.id;
       if (failure) setAiError(failure);
       if (
         put({
           ...readyDraft(current, text),
           draftSource: usedTemplate ? "template" : "ai",
+          angleId: usedAngleId,
           generationCount: (current.generationCount || 0) + 1,
         })
       ) {
@@ -398,11 +430,16 @@ export function Editor({
       timer = setTimeout(() => controller.abort(), CLIENT_AI_TIMEOUT_MS);
     setBusy(true);
     try {
+      const activeStyleProfile = hasActiveStyleProfile(data.settings.styleProfile)
+        ? data.settings.styleProfile
+        : undefined;
       const result = await requestDailyAI(
         {
           name: student.name,
           feedback: source,
           recentFeedbacks: recentSources,
+          recentAngles: data.settings.recentAngles || [],
+          ...(activeStyleProfile ? { styleProfile: activeStyleProfile } : {}),
           style,
           emoji: data.settings.emoji,
           operation,
@@ -425,7 +462,13 @@ export function Editor({
         notify(result.reviewNote || keptTextMessage);
         return;
       }
-      if (put({ ...readyDraft(latest.current, result.text), draftSource: "ai" }))
+      if (
+        put({
+          ...readyDraft(latest.current, result.text),
+          draftSource: "ai",
+          ...(result.angleId ? { angleId: result.angleId } : {}),
+        })
+      )
         notify(
           `${result.model === "qwen-plus" ? "千问 Plus（备用）" : result.model === "qwen-flash" ? "千问 Flash" : "AI"} 润色已生成，请核对事实`,
         );
@@ -462,11 +505,16 @@ export function Editor({
       const timer = setTimeout(() => controller.abort(), CLIENT_AI_TIMEOUT_MS);
       setBusy(true);
       try {
+        const activeStyleProfile = hasActiveStyleProfile(data.settings.styleProfile)
+          ? data.settings.styleProfile
+          : undefined;
         const result = await requestDailyAI(
           {
             name: student.name,
             feedback: source,
             recentFeedbacks: recentSources,
+            recentAngles: data.settings.recentAngles || [],
+            ...(activeStyleProfile ? { styleProfile: activeStyleProfile } : {}),
             style,
             emoji: data.settings.emoji,
             operation: "refine",
@@ -484,7 +532,13 @@ export function Editor({
           notify(result.reviewNote || keptTextMessage);
           return;
         }
-        if (put({ ...readyDraft(latest.current, result.text), draftSource: "ai" })) {
+        if (
+          put({
+            ...readyDraft(latest.current, result.text),
+            draftSource: "ai",
+            ...(result.angleId ? { angleId: result.angleId } : {}),
+          })
+        ) {
           notify(`已按「${clean}」完成 AI 精修，请核对事实`);
         }
       } catch {
@@ -825,6 +879,7 @@ export function Editor({
             readOnly={readOnly}
             canMoveNext={index < roster.length - 1}
             nextPending={nextPending}
+            hasStyleProfile={hasActiveStyleProfile(data.settings.styleProfile)}
             onEditText={(text) => editText(text)}
             onPolish={() => void polish()}
             onRefine={(instruction) => void refineDraft(instruction)}
@@ -848,6 +903,16 @@ export function Editor({
                   <span className="draft-source-pill">
                     {f.draftSource === "ai" ? "AI 生成" : "本地模板"}
                   </span>
+                )}
+                {f.angleId && (
+                  <span className="v2-mini-pill">
+                    视角 ·{" "}
+                    {NARRATIVE_ANGLES.find((a) => a.id === f.angleId)?.shortLabel ||
+                      f.angleId}
+                  </span>
+                )}
+                {hasActiveStyleProfile(data.settings.styleProfile) && (
+                  <span className="v2-mini-pill">已套用我的文风</span>
                 )}
               </div>
               <span>可直接编辑</span>

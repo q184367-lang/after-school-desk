@@ -175,6 +175,7 @@ export function createTutoringFeedback(
   emoji = false,
   length: "简短" | "详细" = "详细",
   sectionIcons = false,
+  angleId?: string,
 ): string {
   const shortName = callName(student.name);
   const activeEntries = lesson.subjectEntries.filter(hasEntryContent);
@@ -185,7 +186,7 @@ export function createTutoringFeedback(
     blocks.push(`${shortName}第${lesson.sessionNumber}次辅导反馈`);
   }
 
-  // Opening overview
+  // Opening overview (safely rotates phrasing by narrative angle without inventing facts)
   const topicList = activeEntries
     .map((e) => (e.topic.trim() ? `${e.subject}${e.topic.trim()}` : `${e.subject}辅导`))
     .filter(Boolean);
@@ -195,10 +196,19 @@ export function createTutoringFeedback(
       topicList.length === 2
         ? `${topicList[0]}和${topicList[1]}`
         : topicList.join("、");
+    const naturalOpenings: Record<string, string> = {
+      discovery: `家长您好！今天带${shortName}重点推进了${joinedTopics}，跟您同步一下课上观察到的细节。`,
+      highlight: `家长您好！今天和${shortName}一起完成了${joinedTopics}，有几个不错的课堂表现跟您分享。`,
+      story: `家长您好！这节课带着${shortName}顺着${joinedTopics}一步步练了下来，整理了本节情况给您参考。`,
+      problem_solving: `家长您好！今天围绕${joinedTopics}帮${shortName}把易卡壳的地方逐项理了一遍。`,
+      focus_summary: `家长您好！本节主要完成了${joinedTopics}，分科重点如下：`,
+      parent_action: `家长您好！今天主要带${shortName}进行了${joinedTopics}，课后巩固重点也一并整理好了。`,
+    };
     blocks.push(
       style === "简洁专业"
         ? `家长您好，今日主要进行了${joinedTopics}。`
-        : `家长您好！今天主要带${shortName}进行了${joinedTopics}。`,
+        : (angleId && naturalOpenings[angleId]) ||
+            `家长您好！今天主要带${shortName}进行了${joinedTopics}。`,
     );
   } else if (quick) {
     blocks.push(

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Copy, MessageCircle, Sparkles } from "lucide-react";
 import type { Feedback, Student } from "../domain";
+import { NARRATIVE_ANGLES } from "../voice-style";
 import { RefineBar } from "./RefineBar";
 
 export interface DesktopPreviewCardProps {
@@ -11,6 +12,7 @@ export interface DesktopPreviewCardProps {
   readOnly: boolean;
   canMoveNext: boolean;
   nextPending?: Student;
+  hasStyleProfile?: boolean;
   onEditText: (text: string) => void;
   onPolish: () => void;
   onRefine: (instruction: string) => void;
@@ -29,6 +31,7 @@ export function DesktopPreviewCard({
   readOnly,
   canMoveNext,
   nextPending,
+  hasStyleProfile,
   onEditText,
   onPolish,
   onRefine,
@@ -39,6 +42,9 @@ export function DesktopPreviewCard({
   onOpenReviewStage,
 }: DesktopPreviewCardProps) {
   const [inlineEditing, setInlineEditing] = useState(false);
+  const angleLabel = f.angleId
+    ? NARRATIVE_ANGLES.find((a) => a.id === f.angleId)?.shortLabel
+    : "";
 
   return (
     <aside className="desktop-draft-preview surface">
@@ -63,6 +69,17 @@ export function DesktopPreviewCard({
           </label>
         )}
       </div>
+
+      {(angleLabel || hasStyleProfile) && (
+        <div className="v2-meta-badges">
+          {angleLabel && (
+            <span className="v2-mini-pill">视角 · {angleLabel}</span>
+          )}
+          {hasStyleProfile && (
+            <span className="v2-mini-pill">已套用我的文风</span>
+          )}
+        </div>
+      )}
 
       {stale && (
         <p className="preview-stale-note" role="status">

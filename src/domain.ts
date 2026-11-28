@@ -2,6 +2,7 @@ import { homeworkStatuses, type HomeworkStatus } from "./subject-record";
 import { validScore, type DailyScore } from "./growth";
 import { validWeekly, type WeeklyFeedback } from "./weekly";
 import { createFeedback } from "./feedback";
+import { validStyleProfile, type StyleProfile } from "./voice-style";
 import {
   handwritingOptions,
   disciplineOptions,
@@ -53,6 +54,8 @@ export interface Feedback {
   previousDraft?: { text: string; source?: string };
   copiedAt?: string | null;
   draftSource?: "ai" | "template";
+  /** Narrative angle ID used when generating this draft (for V2 anti-repetition rotation). */
+  angleId?: string;
   /** The teacher's hand-edited parent text. Later regenerations do not replace it. */
   teacherDraft?: { text: string };
 }
@@ -63,7 +66,14 @@ export interface Data {
   localTeacherId?: string;
   students: Student[];
   feedbacks: Record<string, Feedback>;
-  settings: { style: Style; emoji: boolean; length?: "简短" | "详细"; theme?: "system" | "light" | "dark" };
+  settings: {
+    style: Style;
+    emoji: boolean;
+    length?: "简短" | "详细";
+    theme?: "system" | "light" | "dark";
+    styleProfile?: StyleProfile;
+    recentAngles?: string[];
+  };
 }
 export const today = () => {
   const d = new Date();
@@ -165,8 +175,13 @@ export function validData(d: unknown): d is Data {
     return false;
   if (
     (v.settings.theme !== undefined && !["system","light","dark"].includes(v.settings.theme)) ||
-    v.settings.length !== undefined &&
-    !["简短", "详细"].includes(v.settings.length)
+    (v.settings.length !== undefined &&
+    !["简短", "详细"].includes(v.settings.length)) ||
+    (v.settings.styleProfile !== undefined && !validStyleProfile(v.settings.styleProfile)) ||
+    (v.settings.recentAngles !== undefined &&
+      (!Array.isArray(v.settings.recentAngles) ||
+        v.settings.recentAngles.length > 10 ||
+        !v.settings.recentAngles.every((x) => typeof x === "string" && x.length <= 40)))
   )
     return false;
   const ids = new Set<string>();

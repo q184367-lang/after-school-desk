@@ -1,5 +1,6 @@
 import { ThemeControl } from "./ThemeControl";
 import { ImportData } from "./ImportData";
+import { StyleProfileCard } from "./StyleProfileCard";
 import { confirmFeedbackSent, draftIsStale } from "../workflow";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -696,6 +697,27 @@ export function SettingsPage() {
           />
         </label>
       </section>
+      <h2 className="section-label">我的文风与防雷同（V2）</h2>
+      <StyleProfileCard
+        profile={data.settings.styleProfile}
+        onSave={(nextProfile) => {
+          if (
+            save({
+              ...data,
+              settings: {
+                ...data.settings,
+                styleProfile: nextProfile,
+              },
+            })
+          ) {
+            notify(
+              nextProfile
+                ? "已保存我的文风画像，下次生成与润色将自动贴近你的文风"
+                : "已清空个人文风画像，恢复默认语气",
+            );
+          }
+        }}
+      />
       <h2 className="section-label">AI 生成与润色</h2>
       <section className="surface settings-list">
         <div className="setting-static">
@@ -703,7 +725,7 @@ export function SettingsPage() {
           <span className="muted">{aiStatus}</span>
         </div>
         <p className="setting-help">
-          生成与润色共用千问服务；无法连接时仍可使用本地模板和手动编辑。
+          支持千问 / DeepSeek / Kimi（OpenAI 协议兼容），由后端 .env 统一配置；未连接时仍可使用本地模板与手动编辑。
         </p>
         <button className="setting-static" onClick={() => setShowAi(!showAi)}>
           <span>配置说明</span>

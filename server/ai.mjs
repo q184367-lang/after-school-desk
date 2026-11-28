@@ -12,8 +12,13 @@ import {
   SUBJECT_CONTEXT_RULES,
   STYLE_CONTRACTS,
   LENGTH_CONTRACTS,
-  OPENING_ROTATIONS,
+  STYLE_PROFILE_GUARD,
 } from "./ai-prompt.mjs";
+import {
+  extractStyleSummary,
+  pickNarrativeAngle,
+  sanitizeStyleText,
+} from "../src/voice-style.ts";
 import {
   dailyFeedbackIssue,
   missingDailyFacts,
@@ -204,8 +209,17 @@ const correctionPrompt =
 export async function generateDaily(input, env) {
   let context;
   try {
-    const { name, feedback, style, emoji, operation, length, instruction } =
-      input || {};
+    const {
+      name,
+      feedback,
+      style,
+      emoji,
+      operation,
+      length,
+      instruction,
+      styleProfile,
+      recentAngles,
+    } = input || {};
     if (
       typeof name !== "string" ||
       !name.trim() ||
@@ -227,6 +241,56 @@ export async function generateDaily(input, env) {
           instruction.length > 200))
     )
       throw Error("input");
+    let teacherStyleProfile = null;
+    if (styleProfile !== undefined && styleProfile !== null) {
+      if (typeof styleProfile !== "object" || Array.isArray(styleProfile))
+        throw Error("styleProfile");
+      const rawSamples =
+        styleProfile.samples === undefined ? [] : styleProfile.samples;
+      if (
+        !Array.isArray(rawSamples) ||
+        rawSamples.length > 3 ||
+        !rawSamples.every((s) => typeof s === "string" && s.length <= 1200)
+      )
+        throw Error("styleProfile");
+      if (
+        styleProfile.summary !== undefined &&
+        (typeof styleProfile.summary !== "string" ||
+          styleProfile.summary.length > 600)
+      )
+        throw Error("styleProfile");
+      if (
+        styleProfile.customNote !== undefined &&
+        (typeof styleProfile.customNote !== "string" ||
+          styleProfile.customNote.length > 300)
+      )
+        throw Error("styleProfile");
+      const cleanSamples = rawSamples
+        .map((s) => sanitizeStyleText(s, 360))
+        .filter(Boolean)
+        .slice(0, 2);
+      const summary = sanitizeStyleText(
+        styleProfile.summary ||
+          extractStyleSummary(rawSamples, styleProfile.customNote || ""),
+        500,
+      );
+      if (summary || cleanSamples.length) {
+        teacherStyleProfile = {
+          summary,
+          ...(cleanSamples.length ? { samples: cleanSamples } : {}),
+        };
+      }
+    }
+    let validatedRecentAngles = [];
+    if (recentAngles !== undefined) {
+      if (
+        !Array.isArray(recentAngles) ||
+        recentAngles.length > 6 ||
+        !recentAngles.every((a) => typeof a === "string" && a.length <= 40)
+      )
+        throw Error("recentAngles");
+      validatedRecentAngles = recentAngles;
+    }
     const recent = input.recentFeedbacks || [];
     if (!Array.isArray(recent) || recent.length > 7) throw Error("recent");
     const seenDates = new Set();
@@ -246,6 +310,8 @@ export async function generateDaily(input, env) {
       style,
       emoji: !!emoji,
       length: length || "简短",
+      recentAngles: validatedRecentAngles,
+      ...(teacherStyleProfile ? { teacherStyleProfile } : {}),
       ...(["polish", "restyle", "refine"].includes(operation)
         ? { draft: feedback.text }
         : {}),
@@ -282,12 +348,15 @@ export async function generateDaily(input, env) {
   const recentText = context.recentFeedbacks.map(row=>row.content).join("\n");
   const suggestionPlan = (context.record.improvements || []).map((label) => ({label, wording: chooseAdvice(label, rotation, (context.draft || "") + "\n" + recentText)}));
   const modern = context.dailyLayout || Object.values(context.record.subjectChecks || {}).some(c => c.homeworkStatus !== undefined || c.learningNote !== undefined);
-  const evidence = modern ? prepareGrounded(context, rotation, recentText) : null;
+  const evidence =
+    modern && context.operation !== "refine"
+      ? prepareGrounded(context, rotation, recentText)
+      : null;
   const conflict = evidence && draftConflict(context.draft, context.record);
   if (conflict) return {status: 200, body:{text:context.draft, fallback:true, reason:"DRAFT_CONFLICT", reviewNote:conflict}};
-  const {recentFeedbacks: _history, ...today} = context;
-  const openingAngle =
-    OPENING_ROTATIONS[rotation % OPENING_ROTATIONS.length];
+  const { recentFeedbacks: _history, recentAngles: _angles, ...today } = context;
+  const selectedAngle = pickNarrativeAngle(rotation, context.recentAngles);
+  const openingAngle = `切入角度：${selectedAngle.name}——${selectedAngle.prompt}`;
   const avoidOpening =
     context.draft && context.operation !== "generate"
       ? context.draft.trim().slice(0, 14)
@@ -298,6 +367,11 @@ export async function generateDaily(input, env) {
     suggestionPlan,
     requiredLearningNotes: Object.entries(context.record.subjectChecks || {}).filter(([,check])=>check.learningNote?.trim()).map(([subject,check])=>({subject,text:check.learningNote.trim()})),
     openingAngle,
+    narrativeAngle: {
+      id: selectedAngle.id,
+      name: selectedAngle.name,
+      guide: selectedAngle.prompt,
+    },
     ...(avoidOpening ? { avoidOpening } : {}),
     ...(context.refineInstruction
       ? { refineInstruction: context.refineInstruction }
@@ -314,28 +388,63 @@ export async function generateDaily(input, env) {
   const adviceSentence = /(?:建议[：:]?|下次(?:可以|先|不妨)|接下来可以)[^。！？\n]+[。！？]?/u;
   for (const [attemptIndex, model] of attempts.entries()) {
     if (remaining() < 1500) break;
-    const systemPrompt = evidence ? groundedPrompt :
-      [
-        DAILY_PROMPT,
-        STYLE_CONTRACTS[context.style],
-        LENGTH_CONTRACTS[context.length],
-        openingAngle,
-        NATURAL_WRITING,
-        WECHAT_PATTERNS,
-        ADVICE_WRITING,
-        SUBJECT_CONTEXT_RULES,
-        DAILY_TASKS[context.operation],
-        layout,
-        issue && (context.operation === "generate" ? correctionPrompt : "上次改写未通过检查。仍以原draft的事实为底稿，只修正未通过的部分，不用模板替换人工修改。"),
-        retryGuidance[issue],
-      ]
-        .filter(Boolean)
-        .join("\n");
-    const input = evidence ? {operation:context.operation,style:context.style,length:context.length, facts:evidence.facts, actions:evidence.actions, ...(issue ? {retry:"核对每行的ID与可用编号"} : {})} : {
-      ...modelInput,
-      ...(issue ? {missingFacts} : {}),
-      ...(issue && context.operation === "generate" ? {referenceDraft: renderReference({...context, record:{...context.record,improvements:[]}})} : {}),
-    };
+    const systemPrompt = evidence
+      ? [
+          groundedPrompt,
+          `本次叙事视角【${selectedAngle.name}】：${selectedAngle.prompt}`,
+          context.teacherStyleProfile
+            ? `${STYLE_PROFILE_GUARD}\n老师个人文风参考：${context.teacherStyleProfile.summary}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n")
+      : [
+          DAILY_PROMPT,
+          STYLE_CONTRACTS[context.style],
+          LENGTH_CONTRACTS[context.length],
+          openingAngle,
+          context.teacherStyleProfile
+            ? `${STYLE_PROFILE_GUARD}\n老师个人文风参考：${context.teacherStyleProfile.summary}`
+            : "",
+          NATURAL_WRITING,
+          WECHAT_PATTERNS,
+          ADVICE_WRITING,
+          SUBJECT_CONTEXT_RULES,
+          DAILY_TASKS[context.operation],
+          layout,
+          issue &&
+            (context.operation === "generate"
+              ? correctionPrompt
+              : "上次改写未通过检查。仍以原draft的事实为底稿，只修正未通过的部分，不用模板替换人工修改。"),
+          retryGuidance[issue],
+        ]
+          .filter(Boolean)
+          .join("\n");
+    const input = evidence
+      ? {
+          operation: context.operation,
+          style: context.style,
+          length: context.length,
+          narrativeAngle: selectedAngle.name,
+          ...(context.teacherStyleProfile
+            ? { teacherStyleProfile: context.teacherStyleProfile.summary }
+            : {}),
+          facts: evidence.facts,
+          actions: evidence.actions,
+          ...(issue ? { retry: "核对每行的ID与可用编号" } : {}),
+        }
+      : {
+          ...modelInput,
+          ...(issue ? { missingFacts } : {}),
+          ...(issue && context.operation === "generate"
+            ? {
+                referenceDraft: renderReference({
+                  ...context,
+                  record: { ...context.record, improvements: [] },
+                }),
+              }
+            : {}),
+        };
     try {
       const upstream = await fetch(config.endpoint, {
         method: "POST",
@@ -374,7 +483,15 @@ export async function generateDaily(input, env) {
         try {
           const parentCopy = evidence.render(JSON.parse(text));
           if (!parentCopy.trim()) return templateFallback(context);
-          return {status:200, body:{text:parentCopy, model, source:"ai"}};
+          return {
+            status: 200,
+            body: {
+              text: parentCopy,
+              model,
+              source: "ai",
+              angleId: selectedAngle.id,
+            },
+          };
         } catch { issue = "unsupported_evidence"; continue; }
       }
       text = formatParentText(normalizeSubjectHeadings(text), context.emoji);
@@ -396,11 +513,28 @@ export async function generateDaily(input, env) {
           const suggestions = missingFacts.filter((item) => context.record.improvements?.includes(item.label));
           const repaired = [text.trim(), ...factual.map((item) => /[。！？]$/.test(item.wording.trim()) ? item.wording.trim() : item.wording.trim() + "。"), suggestions.length ? "建议：" + suggestions.map((item) => suggestionPlan.find((plan) => plan.label === item.label)?.wording || item.wording).join("；") + "。" : ""].filter(Boolean).join("\n\n");
           if (!dailyFeedbackIssue(repaired, context.name, context.record))
-            return {status: 200, body: {text: repaired, model, source: "ai", factsRestored: true}};
+            return {
+              status: 200,
+              body: {
+                text: repaired,
+                model,
+                source: "ai",
+                factsRestored: true,
+                angleId: selectedAngle.id,
+              },
+            };
         }
         continue;
       }
-      return { status: 200, body: { text: text.trim(), model, source: "ai" } };
+      return {
+        status: 200,
+        body: {
+          text: text.trim(),
+          model,
+          source: "ai",
+          angleId: selectedAngle.id,
+        },
+      };
     } catch {
       /* Timeout, network, or a broken payload can use the one retry. */
     }

@@ -79,6 +79,7 @@ export interface TutoringLesson {
   /** Teacher-only prep note for next lesson. Never exported to parent text. */
   teacherMemo: string;
   text: string;
+  angleId?: string;
   status: TutoringStatus;
   copiedAt: string | null;
   sentAt: string | null;
@@ -94,6 +95,7 @@ export interface TutoringData {
     length: "简短" | "详细";
     emoji: boolean;
     sectionIcons?: boolean;
+    recentAngles?: string[];
   };
 }
 
