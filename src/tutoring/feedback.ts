@@ -254,3 +254,28 @@ export function createTutoringFeedback(
   const formatted = formatParentText(blocks.join("\n\n"), emoji);
   return sectionIcons ? applyTutoringSectionIcons(formatted) : formatted;
 }
+
+/**
+ * Generates a concise pre-lesson notice ("课前通知") so parents feel prepared before class.
+ * Never includes teacher-only memo or remaining lesson count.
+ */
+export function createPreLessonNotice(
+  student: Pick<TutoringStudent, "name">,
+  lesson: Pick<
+    TutoringLesson,
+    "sessionNumber" | "date" | "duration" | "subjectEntries"
+  >,
+  sectionIcons = false,
+): string {
+  const shortName = callName(student.name);
+  const subjectsText = lesson.subjectEntries
+    .map((e) => (e.topic.trim() ? `${e.subject}（${e.topic.trim()}）` : e.subject))
+    .join("、");
+  const lines = [
+    `${shortName}第${lesson.sessionNumber}次辅导课前提醒`,
+    `家长您好！提醒一下今天（${lesson.date}，约 ${lesson.duration || "2 小时"}）的辅导安排：`,
+    `${sectionIcons ? "📚 " : ""}本节目标：${subjectsText || "按既定学习计划推进"}。`,
+    `${sectionIcons ? "🎒 " : ""}课前准备：请提前备好学校教材、作业本和近期错题本，方便课上直接衔接。`,
+  ];
+  return lines.join("\n\n");
+}

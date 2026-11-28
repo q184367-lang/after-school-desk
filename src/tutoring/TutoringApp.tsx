@@ -16,10 +16,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { today, type Style } from "../domain";
-import { formatParentText } from "../text-format";
 import { forwardToWeChat } from "../wechat-share";
+import { appendVoiceTranscript } from "../voice-input";
 import { timeLabel } from "../ui/Common";
 import { RefineBar } from "../ui/RefineBar";
+import { VoiceMicButton } from "../ui/VoiceMicButton";
 import {
   blankLesson,
   blankSubjectEntry,
@@ -37,9 +38,19 @@ import {
   type TutoringStudent,
   type TutoringSubjectEntry,
 } from "./domain";
-import { createTutoringFeedback } from "./feedback";
+import { createPreLessonNotice, createTutoringFeedback } from "./feedback";
 
 type View = "home" | "lesson" | "history";
+type FeedbackKind = "after" | "before";
+
+const SUBJECT_ICON_MAP: Record<string, string> = {
+  语文: "📖",
+  数学: "📐",
+  英语: "🔤",
+  物理: "🔬",
+  化学: "🧪",
+  科学: "🌿",
+};
 
 export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
   const [startup] = useState(bootTutoringData);
@@ -50,6 +61,9 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
   const [view, setView] = useState<View>("home");
   const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
   const [stage, setStage] = useState<"record" | "review">("record");
+  const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>("after");
+  const [focusedSubject, setFocusedSubject] = useState<string>("");
+  const [inlineEditPreview, setInlineEditPreview] = useState(false);
   const [historyStudentId, setHistoryStudentId] = useState<string>("all");
   const [addingStudent, setAddingStudent] = useState(false);
   const [newName, setNewName] = useState("");
@@ -161,15 +175,18 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
         notify("至少保留一个辅导科目");
         return;
       }
-      updateLesson({
-        subjectEntries: activeLesson.subjectEntries.filter(
-          (e) => e.subject !== subject,
-        ),
-      });
+      const nextEntries = activeLesson.subjectEntries.filter(
+        (e) => e.subject !== subject,
+      );
+      updateLesson({ subjectEntries: nextEntries });
+      if (focusedSubject === subject) {
+        setFocusedSubject(nextEntries[0]?.subject || "");
+      }
     } else {
       updateLesson({
         subjectEntries: [...activeLesson.subjectEntries, blankSubjectEntry(subject)],
       });
+      setFocusedSubject(subject);
     }
   };
 
@@ -180,6 +197,9 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
       lessons: [created, ...data.lessons],
     });
     setActiveLessonId(created.id);
+    setFeedbackKind("after");
+    setFocusedSubject(created.subjectEntries[0]?.subject || "");
+    setInlineEditPreview(false);
     setStage("record");
     setView("lesson");
     window.scrollTo(0, 0);
@@ -187,28 +207,47 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
 
   const openLesson = (lesson: TutoringLesson) => {
     setActiveLessonId(lesson.id);
+    setFeedbackKind("after");
+    setFocusedSubject(lesson.subjectEntries[0]?.subject || "");
+    setInlineEditPreview(false);
     setStage(lesson.text ? "review" : "record");
     setView("lesson");
     window.scrollTo(0, 0);
   };
+
+  const buildTextForKind = (
+    student: TutoringStudent,
+    lesson: TutoringLesson,
+    kind: FeedbackKind,
+    style: Style,
+    length: "简短" | "详细",
+    emoji: boolean,
+    sectionIcons: boolean,
+  ) =>
+    kind === "before"
+      ? createPreLessonNotice(student, lesson, sectionIcons)
+      : createTutoringFeedback(student, lesson, style, emoji, length, sectionIcons);
 
   const generateDraft = (
     overrideStyle?: Style,
     overrideLength?: "简短" | "详细",
     overrideEmoji?: boolean,
     overrideIcons?: boolean,
+    overrideKind?: FeedbackKind,
   ) => {
     if (!activeLesson || !activeStudent) return;
+    const kind = overrideKind ?? feedbackKind;
     const style = overrideStyle ?? data.settings.style;
     const length = overrideLength ?? data.settings.length;
     const emoji = overrideEmoji ?? data.settings.emoji;
     const sectionIcons = overrideIcons ?? !!data.settings.sectionIcons;
-    const text = createTutoringFeedback(
+    const text = buildTextForKind(
       activeStudent,
       activeLesson,
+      kind,
       style,
-      emoji,
       length,
+      emoji,
       sectionIcons,
     );
     updateLesson({
@@ -217,7 +256,33 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
       copiedAt: null,
     });
     if (window.innerWidth < 1100) setStage("review");
-    notify("已生成家教反馈草稿，请核对后发送");
+    notify(
+      kind === "before"
+        ? "已生成课前通知草稿，请核对后发送"
+        : "已生成家教反馈草稿，请核对后发送",
+    );
+  };
+
+  const toggleSectionIcons = (nextIcons: boolean) => {
+    if (!activeLesson || !activeStudent) return;
+    const text = activeLesson.text.trim()
+      ? buildTextForKind(
+          activeStudent,
+          activeLesson,
+          feedbackKind,
+          data.settings.style,
+          data.settings.length,
+          data.settings.emoji,
+          nextIcons,
+        )
+      : activeLesson.text;
+    persist({
+      ...data,
+      settings: { ...data.settings, sectionIcons: nextIcons },
+      lessons: data.lessons.map((l) =>
+        l.id === activeLesson.id ? { ...l, text, copiedAt: null } : l,
+      ),
+    });
   };
 
   const refineTutoring = (instruction: string) => {
@@ -385,6 +450,22 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
       activeStudent.id,
       activeLesson.id,
     );
+    const activeFocusedSubject = activeLesson.subjectEntries.some(
+      (e) => e.subject === focusedSubject,
+    )
+      ? focusedSubject
+      : activeLesson.subjectEntries[0]?.subject || "";
+    const focusedEntry =
+      activeLesson.subjectEntries.find((e) => e.subject === activeFocusedSubject) ||
+      activeLesson.subjectEntries[0] ||
+      null;
+
+    const switchFeedbackKind = (kind: FeedbackKind) => {
+      setFeedbackKind(kind);
+      if (activeLesson.text.trim() && !locked) {
+        generateDraft(undefined, undefined, undefined, undefined, kind);
+      }
+    };
 
     const toggleEntryTag = (
       entry: TutoringSubjectEntry,
@@ -399,6 +480,16 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
       });
     };
 
+    const entryHasContent = (entry: TutoringSubjectEntry) =>
+      Boolean(
+        entry.topic.trim() ||
+          entry.mastery ||
+          entry.highlights.length ||
+          entry.focusAreas.length ||
+          entry.detail.trim() ||
+          entry.advice.trim(),
+      );
+
     return (
       <div className="editor-page tutoring-editor">
         <div className="tutoring-subbar">
@@ -406,7 +497,22 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
             <ChevronLeft size={20} />
             家教工作台
           </button>
-          <span className="draft-source-pill">Demo · 与晚托数据隔离</span>
+          <div className="tutoring-mode-pills" role="group" aria-label="文案类型">
+            <button
+              type="button"
+              className={feedbackKind === "after" ? "active" : ""}
+              onClick={() => switchFeedbackKind("after")}
+            >
+              课后反馈
+            </button>
+            <button
+              type="button"
+              className={feedbackKind === "before" ? "active" : ""}
+              onClick={() => switchFeedbackKind("before")}
+            >
+              课前通知
+            </button>
+          </div>
         </div>
 
         <div className="editor-identity">
@@ -472,10 +578,27 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                 <section className="surface record-form tutoring-form">
                   <div className="quick-voice-card">
                     <div className="quick-voice-head">
-                      <label htmlFor="tutoring-quick-note">
-                        <span aria-hidden="true">🎙️ </span>一句话大白话速记（选填）
-                      </label>
-                      <small className="muted">可直接手机语音口述，不填下面细项也能出稿</small>
+                      <div>
+                        <label htmlFor="tutoring-quick-note">
+                          <span aria-hidden="true">🎙️ </span>一句话语音速记（选填）
+                        </label>
+                        <small className="muted">
+                          口述整节课亮点与提醒，不填细项也能直接出稿
+                        </small>
+                      </div>
+                      <VoiceMicButton
+                        label="语音速记本节辅导"
+                        disabled={locked}
+                        onTranscript={(chunk) =>
+                          updateLesson({
+                            quickNote: appendVoiceTranscript(
+                              activeLesson.quickNote || "",
+                              chunk,
+                            ),
+                          })
+                        }
+                        onNotify={notify}
+                      />
                     </div>
                     <textarea
                       id="tutoring-quick-note"
@@ -484,6 +607,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       onChange={(e) => updateLesson({ quickNote: e.target.value })}
                     />
                   </div>
+
                   <div className="tutoring-meta-grid">
                     <label className="subject-status-label">
                       第几次辅导
@@ -519,35 +643,69 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
 
                   <div className="tutoring-field-group">
                     <p className="field-caption">
-                      本节辅导科目 <small>支持单节多科，点选增减</small>
+                      本节辅导科目 <small>点科目切入详情，点 + 增减科目</small>
                     </p>
-                    <div className="choices">
-                      {TUTORING_SUBJECTS.map((subj) => {
-                        const active = activeLesson.subjectEntries.some(
-                          (e) => e.subject === subj,
-                        );
+                    <div className="tutoring-subject-tabs">
+                      {activeLesson.subjectEntries.map((entry) => {
+                        const isFocused = entry.subject === activeFocusedSubject;
+                        const filled = entryHasContent(entry);
                         return (
                           <button
                             type="button"
-                            key={subj}
-                            className={active ? "choice chosen" : "choice"}
-                            onClick={() => toggleLessonSubject(subj)}
+                            key={entry.subject}
+                            className={`tutoring-subject-tab ${isFocused ? "is-focused" : ""}`}
+                            onClick={() => setFocusedSubject(entry.subject)}
                           >
-                            {subj}
+                            <span aria-hidden="true">
+                              {SUBJECT_ICON_MAP[entry.subject] || "📌"}
+                            </span>
+                            <span>{entry.subject}</span>
+                            {filled && (
+                              <Check size={13} aria-label={`${entry.subject}已填`} />
+                            )}
                           </button>
                         );
                       })}
+                      {TUTORING_SUBJECTS.filter(
+                        (subj) =>
+                          !activeLesson.subjectEntries.some((e) => e.subject === subj),
+                      ).map((subj) => (
+                        <button
+                          type="button"
+                          key={subj}
+                          className="choice"
+                          onClick={() => toggleLessonSubject(subj)}
+                        >
+                          + {subj}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
-                  {activeLesson.subjectEntries.map((entry) => (
+                  {focusedEntry && (
                     <section
-                      key={entry.subject}
+                      key={focusedEntry.subject}
                       className="surface subject-record-card tutoring-subject-block"
                     >
                       <div className="subject-card-heading">
-                        <h2>{entry.subject}方面</h2>
-                        <span>{entry.mastery || "选填掌握度"}</span>
+                        <h2>
+                          <span aria-hidden="true">
+                            {SUBJECT_ICON_MAP[focusedEntry.subject] || "📌"}{" "}
+                          </span>
+                          {focusedEntry.subject}方面
+                        </h2>
+                        <div className="extra-status-pills">
+                          <span>{focusedEntry.mastery || "选填掌握度"}</span>
+                          {activeLesson.subjectEntries.length > 1 && (
+                            <button
+                              type="button"
+                              className="text-button"
+                              onClick={() => toggleLessonSubject(focusedEntry.subject)}
+                            >
+                              移除此科
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       <label className="subject-note-label">
@@ -555,10 +713,10 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                         <input
                           type="text"
                           className="tutoring-topic-input"
-                          placeholder={`例如：${entry.subject === "语文" ? "阅读理解训练" : entry.subject === "英语" ? "听写U5单词并预习U6新词" : "两位数乘两位数笔算"}`}
-                          value={entry.topic}
+                          placeholder={`例如：${focusedEntry.subject === "语文" ? "阅读理解训练" : focusedEntry.subject === "英语" ? "听写U5单词并预习U6新词" : "两位数乘两位数笔算"}`}
+                          value={focusedEntry.topic}
                           onChange={(e) =>
-                            updateSubjectEntry(entry.subject, {
+                            updateSubjectEntry(focusedEntry.subject, {
                               topic: e.target.value,
                             })
                           }
@@ -573,11 +731,11 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                               type="button"
                               key={level}
                               className={
-                                entry.mastery === level ? "choice chosen" : "choice"
+                                focusedEntry.mastery === level ? "choice chosen" : "choice"
                               }
                               onClick={() =>
-                                updateSubjectEntry(entry.subject, {
-                                  mastery: entry.mastery === level ? "" : level,
+                                updateSubjectEntry(focusedEntry.subject, {
+                                  mastery: focusedEntry.mastery === level ? "" : level,
                                 })
                               }
                             >
@@ -597,12 +755,12 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                               type="button"
                               key={tag}
                               className={
-                                entry.highlights.includes(tag)
+                                focusedEntry.highlights.includes(tag)
                                   ? "choice chosen"
                                   : "choice"
                               }
                               onClick={() =>
-                                toggleEntryTag(entry, "highlights", tag)
+                                toggleEntryTag(focusedEntry, "highlights", tag)
                               }
                             >
                               {tag}
@@ -621,12 +779,12 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                               type="button"
                               key={tag}
                               className={
-                                entry.focusAreas.includes(tag)
+                                focusedEntry.focusAreas.includes(tag)
                                   ? "choice chosen"
                                   : "choice"
                               }
                               onClick={() =>
-                                toggleEntryTag(entry, "focusAreas", tag)
+                                toggleEntryTag(focusedEntry, "focusAreas", tag)
                               }
                             >
                               {tag}
@@ -635,33 +793,79 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                         </div>
                       </div>
 
-                      <label className="subject-note-label">
-                        具体表现 / 课上情况 <small>选填</small>
-                        <textarea
-                          placeholder="写一两句具体观察，比如哪里做得好、哪一步卡住以及课上怎么带他理顺的。"
-                          value={entry.detail}
-                          onChange={(e) =>
-                            updateSubjectEntry(entry.subject, {
-                              detail: e.target.value,
-                            })
-                          }
-                        />
-                      </label>
+                      <div className="subject-note-label">
+                        <label htmlFor={`tutoring-detail-${focusedEntry.subject}`}>
+                          具体表现 / 课上情况 <small>选填 · 支持语音输入</small>
+                        </label>
+                        <div className="voice-textarea-box">
+                          <textarea
+                            id={`tutoring-detail-${focusedEntry.subject}`}
+                            aria-label={`${focusedEntry.subject}具体表现`}
+                            placeholder="写一两句具体观察，比如哪里做得好、哪一步卡住以及课上怎么带他理顺的。"
+                            value={focusedEntry.detail}
+                            onChange={(e) =>
+                              updateSubjectEntry(focusedEntry.subject, {
+                                detail: e.target.value,
+                              })
+                            }
+                          />
+                          <div className="voice-textarea-footer">
+                            <VoiceMicButton
+                              label={`语音输入${focusedEntry.subject}表现`}
+                              disabled={locked}
+                              compact
+                              showHint
+                              onTranscript={(chunk) =>
+                                updateSubjectEntry(focusedEntry.subject, {
+                                  detail: appendVoiceTranscript(
+                                    focusedEntry.detail,
+                                    chunk,
+                                  ),
+                                })
+                              }
+                              onNotify={notify}
+                            />
+                          </div>
+                        </div>
+                      </div>
 
-                      <label className="subject-note-label">
-                        平时建议 / 课后巩固 <small>选填</small>
-                        <textarea
-                          placeholder="如：平时多读课外书并试着复述故事，或明天重做错题本上 2 道题。"
-                          value={entry.advice}
-                          onChange={(e) =>
-                            updateSubjectEntry(entry.subject, {
-                              advice: e.target.value,
-                            })
-                          }
-                        />
-                      </label>
+                      <div className="subject-note-label">
+                        <label htmlFor={`tutoring-advice-${focusedEntry.subject}`}>
+                          平时建议 / 课后巩固 <small>选填 · 支持语音输入</small>
+                        </label>
+                        <div className="voice-textarea-box">
+                          <textarea
+                            id={`tutoring-advice-${focusedEntry.subject}`}
+                            aria-label={`${focusedEntry.subject}平时建议`}
+                            placeholder="如：平时多读课外书并试着复述故事，或明天重做错题本上 2 道题。"
+                            value={focusedEntry.advice}
+                            onChange={(e) =>
+                              updateSubjectEntry(focusedEntry.subject, {
+                                advice: e.target.value,
+                              })
+                            }
+                          />
+                          <div className="voice-textarea-footer">
+                            <VoiceMicButton
+                              label={`语音输入${focusedEntry.subject}建议`}
+                              disabled={locked}
+                              compact
+                              showHint
+                              onTranscript={(chunk) =>
+                                updateSubjectEntry(focusedEntry.subject, {
+                                  advice: appendVoiceTranscript(
+                                    focusedEntry.advice,
+                                    chunk,
+                                  ),
+                                })
+                              }
+                              onNotify={notify}
+                            />
+                          </div>
+                        </div>
+                      </div>
                     </section>
-                  ))}
+                  )}
 
                   <section className="surface subject-record-card tutoring-care-card">
                     <div className="subject-card-heading">
@@ -699,12 +903,29 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                         </button>
                       ))}
                     </div>
-                    <textarea
-                      className="tutoring-care-textarea"
-                      placeholder="例如：今天上课时发现孩子有点流鼻涕，今晚可以留意休息、多喝水。"
-                      value={activeLesson.careNote}
-                      onChange={(e) => updateLesson({ careNote: e.target.value })}
-                    />
+                    <div className="tutoring-care-input-row">
+                      <input
+                        type="text"
+                        aria-label="另外提醒内容"
+                        placeholder="例如：今天上课时发现孩子有点流鼻涕，今晚可以留意休息、多喝水。"
+                        value={activeLesson.careNote}
+                        onChange={(e) => updateLesson({ careNote: e.target.value })}
+                      />
+                      <VoiceMicButton
+                        label="状态关怀语音输入"
+                        disabled={locked}
+                        compact
+                        onTranscript={(chunk) =>
+                          updateLesson({
+                            careNote: appendVoiceTranscript(
+                              activeLesson.careNote,
+                              chunk,
+                            ),
+                          })
+                        }
+                        onNotify={notify}
+                      />
+                    </div>
                   </section>
 
                   <details className="tutoring-private-memo">
@@ -728,36 +949,87 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                   disabled={locked}
                   onClick={() => generateDraft()}
                 >
-                  生成家长反馈
+                  {feedbackKind === "before" ? "生成课前通知" : "生成家长反馈"}
                 </button>
                 <p>默认生成详细温暖版；老师内部备忘与剩余课时绝不发给家长</p>
               </div>
             </div>
 
             <aside className="desktop-draft-preview surface">
-              <div className="preview-heading">
-                <h2>反馈预览</h2>
-                <span className="draft-source-pill">
-                  {activeLesson.text
-                    ? `约 ${activeLesson.text.replace(/\s+/g, "").length} 字`
-                    : "家教模板"}
-                </span>
+              <div className="preview-topbar">
+                <div className="preview-heading">
+                  <h2>{feedbackKind === "before" ? "课前通知预览" : "家长反馈预览"}</h2>
+                  <span className="draft-source-pill">
+                    {activeLesson.text
+                      ? `约 ${activeLesson.text.replace(/\s+/g, "").length} 字`
+                      : "家教模板"}
+                  </span>
+                </div>
+                {!locked && (
+                  <div className="extra-status-pills">
+                    <label className="inline-edit-toggle">
+                      <input
+                        type="checkbox"
+                        checked={!!data.settings.sectionIcons}
+                        onChange={(e) => toggleSectionIcons(e.target.checked)}
+                      />
+                      <span>轻图标</span>
+                    </label>
+                    {activeLesson.text && (
+                      <label className="inline-edit-toggle">
+                        <input
+                          type="checkbox"
+                          checked={inlineEditPreview}
+                          onChange={(e) => setInlineEditPreview(e.target.checked)}
+                        />
+                        <span>就地微调</span>
+                      </label>
+                    )}
+                  </div>
+                )}
               </div>
-              <p className="muted">
-                {activeLesson.copiedAt && !locked
-                  ? "已复制 · 尚未确认发送"
-                  : "生成后核对，发给家长后再手动标记。"}
-              </p>
-              <p className={`desktop-preview-text ${!activeLesson.text ? "is-empty" : ""}`}>
-                {activeLesson.text || "填写左侧本节课内容后，点击「生成家长反馈」。"}
-              </p>
+
+              <div className="wechat-preview-frame">
+                <div className="wechat-frame-header">
+                  <MessageCircle size={13} />
+                  <span>微信长文气泡预览</span>
+                  {activeLesson.copiedAt && !locked && (
+                    <span className="wechat-copied-tag">已复制 · 待确认发送</span>
+                  )}
+                </div>
+                <div className="wechat-bubble">
+                  {inlineEditPreview && activeLesson.text && !locked ? (
+                    <textarea
+                      className="desktop-preview-textarea"
+                      aria-label="桌面家教预览微调"
+                      value={activeLesson.text}
+                      onChange={(e) =>
+                        updateLesson({
+                          text: e.target.value,
+                          copiedAt: null,
+                        })
+                      }
+                    />
+                  ) : (
+                    <p
+                      className={`desktop-preview-text ${!activeLesson.text ? "is-empty" : ""}`}
+                    >
+                      {activeLesson.text ||
+                        `填写左侧本节课内容后，点击「${feedbackKind === "before" ? "生成课前通知" : "生成家长反馈"}」。`}
+                    </p>
+                  )}
+                </div>
+              </div>
+
               {activeLesson.text && (
                 <div className="desktop-preview-actions">
+                  {!locked && feedbackKind === "after" && (
+                    <RefineBar
+                      disabled={locked || !activeLesson.text.trim()}
+                      onRefine={refineTutoring}
+                    />
+                  )}
                   <div className="desktop-preview-copy-row">
-                    <button className="secondary wide" onClick={handleCopy}>
-                      <Copy size={16} />
-                      {activeLesson.copiedAt ? "再次复制" : "复制反馈"}
-                    </button>
                     <button
                       className="wechat-share-btn wide"
                       onClick={() => void handleWeChat()}
@@ -765,10 +1037,17 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       <MessageCircle size={16} />
                       转发到微信
                     </button>
+                    <button className="secondary wide" onClick={handleCopy}>
+                      <Copy size={16} />
+                      {activeLesson.copiedAt ? "再次复制" : "复制反馈"}
+                    </button>
                   </div>
                   {!locked && (
-                    <button className="primary wide" onClick={handleMarkSent}>
-                      标记已发送
+                    <button
+                      className="primary wide cockpit-mark-btn"
+                      onClick={handleMarkSent}
+                    >
+                      标记已发送（课时 +1）
                     </button>
                   )}
                   <button
@@ -795,22 +1074,42 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       : "家教模板"}
                   </span>
                 </div>
-                <span>可直接编辑</span>
+                {!locked && (
+                  <label className="inline-edit-toggle">
+                    <input
+                      type="checkbox"
+                      checked={!!data.settings.sectionIcons}
+                      onChange={(e) => toggleSectionIcons(e.target.checked)}
+                    />
+                    <span>轻分节图标</span>
+                  </label>
+                )}
               </div>
               <fieldset disabled={locked}>
-                <textarea
-                  className="feedback-text tutoring-feedback-text"
-                  aria-label="家教反馈文案"
-                  value={activeLesson.text}
-                  placeholder="可返回上一页生成草稿，或直接编写反馈。"
-                  onChange={(e) =>
-                    updateLesson({
-                      text: e.target.value,
-                      status: activeLesson.status === "已发送" ? "已发送" : "待发送",
-                      copiedAt: null,
-                    })
-                  }
-                />
+                <div className="wechat-preview-frame review-wechat-frame">
+                  <div className="wechat-frame-header">
+                    <MessageCircle size={13} />
+                    <span>微信长文气泡预览 · 可直接微调</span>
+                    {activeLesson.copiedAt && !locked && (
+                      <span className="wechat-copied-tag">已复制 · 待确认发送</span>
+                    )}
+                  </div>
+                  <div className="wechat-bubble">
+                    <textarea
+                      className="feedback-text tutoring-feedback-text"
+                      aria-label="家教反馈文案"
+                      value={activeLesson.text}
+                      placeholder="可返回上一页生成草稿，或直接编写反馈。"
+                      onChange={(e) =>
+                        updateLesson({
+                          text: e.target.value,
+                          status: activeLesson.status === "已发送" ? "已发送" : "待发送",
+                          copiedAt: null,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
                 <button
                   type="button"
                   className="wechat-share-btn wide review-wechat-btn"
@@ -826,10 +1125,12 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                     重新生成
                   </button>
                 </div>
-                <RefineBar
-                  disabled={locked || !activeLesson.text.trim()}
-                  onRefine={refineTutoring}
-                />
+                {feedbackKind === "after" && (
+                  <RefineBar
+                    disabled={locked || !activeLesson.text.trim()}
+                    onRefine={refineTutoring}
+                  />
+                )}
                 <details className="review-more">
                   <summary>
                     调整文案（语气 / 篇幅 / 表情）
@@ -843,11 +1144,29 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                           value={data.settings.length}
                           onChange={(e) => {
                             const nextLen = e.target.value as "简短" | "详细";
+                            const text = buildTextForKind(
+                              activeStudent,
+                              activeLesson,
+                              feedbackKind,
+                              data.settings.style,
+                              nextLen,
+                              data.settings.emoji,
+                              !!data.settings.sectionIcons,
+                            );
                             persist({
                               ...data,
                               settings: { ...data.settings, length: nextLen },
+                              lessons: data.lessons.map((l) =>
+                                l.id === activeLesson.id
+                                  ? {
+                                      ...l,
+                                      text,
+                                      copiedAt: null,
+                                      updatedAt: new Date().toISOString(),
+                                    }
+                                  : l,
+                              ),
                             });
-                            generateDraft(data.settings.style, nextLen, data.settings.emoji);
                           }}
                         >
                           <option value="详细">详细温暖版（推荐）</option>
@@ -860,11 +1179,29 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                           value={data.settings.style}
                           onChange={(e) => {
                             const nextStyle = e.target.value as Style;
+                            const text = buildTextForKind(
+                              activeStudent,
+                              activeLesson,
+                              feedbackKind,
+                              nextStyle,
+                              data.settings.length,
+                              data.settings.emoji,
+                              !!data.settings.sectionIcons,
+                            );
                             persist({
                               ...data,
                               settings: { ...data.settings, style: nextStyle },
+                              lessons: data.lessons.map((l) =>
+                                l.id === activeLesson.id
+                                  ? {
+                                      ...l,
+                                      text,
+                                      copiedAt: null,
+                                      updatedAt: new Date().toISOString(),
+                                    }
+                                  : l,
+                              ),
                             });
-                            generateDraft(nextStyle, data.settings.length, data.settings.emoji);
                           }}
                         >
                           <option value="自然亲切">自然亲切</option>
@@ -885,26 +1222,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       <input
                         type="checkbox"
                         checked={!!data.settings.sectionIcons}
-                        onChange={(e) => {
-                          const nextIcons = e.target.checked;
-                          const text = createTutoringFeedback(
-                            activeStudent,
-                            activeLesson,
-                            data.settings.style,
-                            data.settings.emoji,
-                            data.settings.length,
-                            nextIcons,
-                          );
-                          persist({
-                            ...data,
-                            settings: { ...data.settings, sectionIcons: nextIcons },
-                            lessons: data.lessons.map((l) =>
-                              l.id === activeLesson.id
-                                ? { ...l, text, copiedAt: null }
-                                : l,
-                            ),
-                          });
-                        }}
+                        onChange={(e) => toggleSectionIcons(e.target.checked)}
                       />
                     </label>
                     <label className="emoji-toggle-row">
@@ -925,12 +1243,13 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                             l.id === activeLesson.id && l.text.trim()
                               ? {
                                   ...l,
-                                  text: createTutoringFeedback(
+                                  text: buildTextForKind(
                                     activeStudent,
                                     l,
+                                    feedbackKind,
                                     data.settings.style,
-                                    nextEmoji,
                                     data.settings.length,
+                                    nextEmoji,
                                     !!data.settings.sectionIcons,
                                   ),
                                   copiedAt: null,
@@ -961,11 +1280,11 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
               </button>
               {!locked ? (
                 <button
-                  className="primary wide"
+                  className="primary wide cockpit-mark-btn"
                   disabled={!activeLesson.text.trim()}
                   onClick={handleMarkSent}
                 >
-                  标记已发送
+                  标记已发送（课时 +1）
                 </button>
               ) : (
                 <button className="primary wide" onClick={() => setView("home")}>

@@ -8,7 +8,10 @@ import {
   saveTutoringData,
   TUTORING_STORAGE,
 } from "../src/tutoring/domain";
-import { createTutoringFeedback } from "../src/tutoring/feedback";
+import {
+  createPreLessonNotice,
+  createTutoringFeedback,
+} from "../src/tutoring/feedback";
 
 describe("家教工作台 Demo（多科 + 温暖长反馈）", () => {
   it("家教存储键与晚托存储键物理隔离", () => {
@@ -117,5 +120,26 @@ describe("家教工作台 Demo（多科 + 温暖长反馈）", () => {
     expect(withIcons).toContain("📖 语文方面：");
     expect(withIcons).toContain("🔤 英语方面：");
     expect(withIcons).toContain("💡 另外提醒一下：");
+  });
+
+  it("支持生成课前通知（含课次/日期/本节目标与可选轻图标，绝不泄露老师备忘与剩余课时）", () => {
+    const data = initialTutoringData();
+    const student = data.students[0];
+    const lesson = data.lessons[0];
+
+    const plain = createPreLessonNotice(student, lesson, false);
+    expect(plain).toContain("小满第15次辅导课前提醒");
+    expect(plain).toContain(lesson.date);
+    expect(plain).toContain("语文");
+    expect(plain).toContain("英语");
+    expect(plain).not.toContain("📚");
+    expect(plain).not.toContain("先口头说完整句");
+    expect(plain).not.toContain("剩余");
+    expect(plain).not.toContain("课时");
+    expect(plain).not.toContain("20节");
+
+    const icons = createPreLessonNotice(student, lesson, true);
+    expect(icons).toContain("📚 本节目标：");
+    expect(icons).toContain("🎒 课前准备：");
   });
 });

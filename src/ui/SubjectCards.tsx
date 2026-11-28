@@ -276,7 +276,7 @@ export function SubjectCards({
                   <VoiceMicButton
                     compact
                     showHint
-                    label={`${s.name}具体学习情况语音输入`}
+                    label={`语音输入${s.name}记录`}
                     onTranscript={(spoken) =>
                       updateSubject(
                         s.id,
