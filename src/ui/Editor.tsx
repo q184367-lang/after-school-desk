@@ -1,11 +1,19 @@
 import { appendVoiceTranscript } from "../voice-input";
 import {
   applyLocalStyleNuance,
-  hasActiveStyleProfile,
   pickNarrativeAngle,
+  resolveStylePreferences,
 } from "../voice-style";
+import {
+  buildLocalSegmentProposal,
+  buildRefineDiff,
+  extractFactLocks,
+  validateRefineProposal,
+  type RefineProposal,
+} from "../refine-proposal";
 import { VoiceMicButton } from "./VoiceMicButton";
 import { RefineBar } from "./RefineBar";
+import { RefineProposalBox } from "./RefineProposalBox";
 import { DesktopPreviewCard } from "./DesktopPreviewCard";
 import { forwardToWeChat } from "../wechat-share";
 import { parentReviewNotes } from "../subject-record";
@@ -85,6 +93,9 @@ export function Editor({
     aiOnline,
   } = useWorkbench();
   const [mobileInlineEdit, setMobileInlineEdit] = useState(false);
+  const [pendingProposal, setPendingProposal] = useState<RefineProposal | null>(
+    null,
+  );
   const student = data.students.find((s) => s.id === selection.id),
     f =
       data.feedbacks[key(selection.id, selection.date)] ||
@@ -240,9 +251,7 @@ export function Editor({
     let angleId = "";
     let fallback = false;
     let authProblem = false;
-    const activeStyleProfile = hasActiveStyleProfile(data.settings.styleProfile)
-      ? data.settings.styleProfile
-      : undefined;
+    const activeStylePrefs = resolveStylePreferences(data.settings.styleProfile);
     try {
       const result = await requestDailyAI(
         {
@@ -250,7 +259,7 @@ export function Editor({
           feedback: source,
           recentFeedbacks: recentSources,
           recentAngles: data.settings.recentAngles || [],
-          ...(activeStyleProfile ? { styleProfile: activeStyleProfile } : {}),
+          ...(activeStylePrefs ? { stylePreferences: activeStylePrefs } : {}),
           style,
           emoji: data.settings.emoji,
           operation: "generate",
@@ -431,16 +440,14 @@ export function Editor({
       timer = setTimeout(() => controller.abort(), CLIENT_AI_TIMEOUT_MS);
     setBusy(true);
     try {
-      const activeStyleProfile = hasActiveStyleProfile(data.settings.styleProfile)
-        ? data.settings.styleProfile
-        : undefined;
+      const activeStylePrefs = resolveStylePreferences(data.settings.styleProfile);
       const result = await requestDailyAI(
         {
           name: student.name,
           feedback: source,
           recentFeedbacks: recentSources,
           recentAngles: data.settings.recentAngles || [],
-          ...(activeStyleProfile ? { styleProfile: activeStyleProfile } : {}),
+          ...(activeStylePrefs ? { stylePreferences: activeStylePrefs } : {}),
           style,
           emoji: data.settings.emoji,
           operation,
@@ -487,16 +494,47 @@ export function Editor({
       flight.current = false;
     }
   };
-  const refineDraft = async (instruction: string) => {
+  const applyPendingProposal = () => {
+    if (!pendingProposal) return;
+    const current = latest.current;
+    if (current.text.trim() !== pendingProposal.original.trim()) {
+      setPendingProposal(null);
+      notify("原稿已变动，已取消旧提案，请重新生成提案");
+      return;
+    }
+    if (
+      put({
+        ...readyDraft(current, pendingProposal.proposed),
+        draftSource: pendingProposal.source === "ai" ? "ai" : "template",
+      })
+    ) {
+      setPendingProposal(null);
+      notify("已应用精修提案，请核对后复制发送");
+    }
+  };
+  const rejectPendingProposal = () => {
+    setPendingProposal(null);
+    notify("已放弃精修提案，保留原稿");
+  };
+  const refineDraft = async (
+    instruction: string,
+    targetSegmentIndex?: number,
+  ) => {
     const clean = instruction.trim();
     if (!clean || flight.current) return;
     flight.current = true;
     try {
       if (!(await confirmScores())) return;
-      if (!(await confirmHandEdit(latest.current))) return;
       const source = latest.current;
+      const recordNotes = [
+        source.record.event || "",
+        ...Object.values(source.record.subjectChecks || {}).map(
+          (c) => c?.learningNote || "",
+        ),
+      ].join("\n");
       setAiError(null);
       setBanner("");
+      setPendingProposal(null);
       setLastAiAction("refine");
       setLastRefineInstruction(clean);
       request.current?.abort();
@@ -505,98 +543,82 @@ export function Editor({
       const snapshot = JSON.stringify(source);
       const timer = setTimeout(() => controller.abort(), CLIENT_AI_TIMEOUT_MS);
       setBusy(true);
+
+      const stageProposal = (
+        proposed: string,
+        proposalSource: "ai" | "local",
+      ) => {
+        const validation = validateRefineProposal(
+          source.text,
+          proposed,
+          recordNotes,
+          targetSegmentIndex,
+        );
+        if (!validation.ok) {
+          notify(validation.reason || "精修提案未通过事实锁校验，已保留原稿");
+          return false;
+        }
+        const locks = extractFactLocks(source.text, recordNotes);
+        setPendingProposal({
+          original: source.text,
+          proposed,
+          instruction: clean,
+          targetSegmentIndex,
+          source: proposalSource,
+          lockedCount: locks.length,
+          diff: buildRefineDiff(source.text, proposed),
+        });
+        notify("已生成精修提案，请核对差异后决定是否应用");
+        return true;
+      };
+
       try {
-        const activeStyleProfile = hasActiveStyleProfile(data.settings.styleProfile)
-          ? data.settings.styleProfile
-          : undefined;
+        if (aiOnline === false) throw Error("AI_OFFLINE");
+        const activeStylePrefs = resolveStylePreferences(
+          data.settings.styleProfile,
+        );
         const result = await requestDailyAI(
           {
             name: student.name,
             feedback: source,
             recentFeedbacks: recentSources,
             recentAngles: data.settings.recentAngles || [],
-            ...(activeStyleProfile ? { styleProfile: activeStyleProfile } : {}),
+            ...(activeStylePrefs ? { stylePreferences: activeStylePrefs } : {}),
             style,
             emoji: data.settings.emoji,
             operation: "refine",
             instruction: clean,
+            ...(targetSegmentIndex !== undefined ? { targetSegmentIndex } : {}),
             length,
           },
           controller.signal,
           token.trim(),
         );
         if (JSON.stringify(latest.current) !== snapshot) {
-          notify("记录已更新，已丢弃本次精修结果");
+          notify("记录已更新，已丢弃本次精修提案");
           return;
         }
         if (result.fallback) {
           notify(result.reviewNote || keptTextMessage);
           return;
         }
-        if (
-          put({
-            ...readyDraft(latest.current, result.text),
-            draftSource: "ai",
-            ...(result.angleId ? { angleId: result.angleId } : {}),
-          })
-        ) {
-          notify(`已按「${clean}」完成 AI 精修，请核对事实`);
-        }
+        stageProposal(result.text, "ai");
       } catch {
-        // Local Demo smart fallback so teachers can test 1-sentence quick refines offline.
         const current = latest.current;
         if (JSON.stringify(current) !== snapshot) return;
-        let nextStyle: Style = style;
-        let nextLen: "简短" | "详细" = length;
-        let nextCount = current.generationCount || 0;
-        let matched = false;
-        if (/精简|简短|短一点|压缩/.test(clean)) {
-          nextLen = "简短";
-          matched = true;
-        }
-        if (/鼓励|柔和|温暖|温柔/.test(clean)) {
-          nextStyle = "温和鼓励";
-          matched = true;
-        } else if (/专业|干练|简洁|直接/.test(clean)) {
-          nextStyle = "简洁专业";
-          matched = true;
-        } else if (/亲切|自然|口语|人味/.test(clean)) {
-          nextStyle = "自然亲切";
-          matched = true;
-        }
-        if (/换个开头|换个说法|换一种|别太雷同/.test(clean)) {
-          nextCount += 1;
-          matched = true;
-        }
-        if (!matched) {
+        const localProposed =
+          buildLocalSegmentProposal(current.text, clean, targetSegmentIndex) ||
+          (/精简|简短|短一点|压缩/.test(clean) &&
+          targetSegmentIndex === undefined
+            ? compactFeedback(current.text)
+            : null);
+        if (!localProposed) {
           notify(
-            "当前未连接 AI 服务，已保留原文；配置后端 AI 密钥后支持任意一句话定点精修",
+            "当前未连 AI 且该句段暂无可安全微调的本地规则，已保留原稿",
           );
           return;
         }
-        setStyle(nextStyle);
-        setLength(nextLen);
-        const localText =
-          /精简|简短|短一点|压缩/.test(clean) && nextStyle === style && nextCount === (current.generationCount || 0)
-            ? compactFeedback(current.text)
-            : template(
-                student.name,
-                current,
-                nextStyle,
-                data.settings.emoji,
-                nextCount,
-                nextLen,
-                true,
-              );
-        if (
-          put({
-            ...readyDraft(current, localText),
-            draftSource: "template",
-            generationCount: nextCount,
-          })
-        ) {
-          notify(`已用本地模板按「${clean}」微调（接通 AI 后支持任意指令精修）`);
-        }
+        stageProposal(localProposed, "local");
       } finally {
         clearTimeout(timer);
         setBusy(false);
@@ -984,9 +1006,15 @@ export function Editor({
             readOnly={readOnly}
             canMoveNext={index < roster.length - 1}
             nextPending={nextPending}
-            onEditText={(text) => editText(text)}
+            proposal={pendingProposal}
+            onEditText={(text) => {
+              setPendingProposal(null);
+              editText(text);
+            }}
             onPolish={() => void polish()}
-            onRefine={(instruction) => void refineDraft(instruction)}
+            onRefine={(instruction, segIdx) => void refineDraft(instruction, segIdx)}
+            onApplyProposal={applyPendingProposal}
+            onRejectProposal={rejectPendingProposal}
             onCopy={() => void copy()}
             onShareWeChat={() => void shareToWeChat()}
             onMarkAndNext={markAndNext}
@@ -1095,8 +1123,18 @@ export function Editor({
                   <RefineBar
                     disabled={locked || readOnly || !f.text.trim()}
                     busy={busy}
-                    onRefine={(instruction) => void refineDraft(instruction)}
+                    draftText={f.text}
+                    onRefine={(instruction, segIdx) =>
+                      void refineDraft(instruction, segIdx)
+                    }
                   />
+                  {pendingProposal && (
+                    <RefineProposalBox
+                      proposal={pendingProposal}
+                      onApply={applyPendingProposal}
+                      onReject={rejectPendingProposal}
+                    />
+                  )}
                   <div className="draft-options">
                     <label>
                       篇幅

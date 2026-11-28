@@ -48,10 +48,47 @@ describe("家教工作台 Demo（多科 + 温暖长反馈）", () => {
     expect(natural).toContain("语文方面：");
     expect(natural).toContain("英语方面：");
     expect(natural).toContain("另外提醒一下：");
-    expect(natural).toContain("总体来说，今天小满的学习表现很不错");
-    expect(natural.replace(/\s+/g, "").length).toBeGreaterThanOrEqual(250);
-    expect(warm).toContain("这一点很值得肯定");
+    // Stage 2: 去掉空泛推断套话，有待办先写待办
+    for (const banned of [
+      "值得肯定的进步",
+      "状态比较稳定",
+      "说明正在慢慢摸清解题思路",
+      "这一点很值得肯定",
+      "希望继续保持",
+    ]) {
+      expect(natural).not.toContain(banned);
+      expect(warm).not.toContain(banned);
+    }
+    expect(natural.indexOf("目前待加强的是")).toBeLessThan(
+      natural.indexOf("能够独立找到答题线索"),
+    );
     expect(pro).toContain("状态提醒：");
+
+    // 只有作业/课题状态时只输出简报，不硬塞空泛收尾
+    const statusOnly = createTutoringFeedback(
+      { name: "林小满" },
+      {
+        sessionNumber: 9,
+        subjectEntries: [
+          {
+            subject: "数学",
+            topic: "两位数乘法练习",
+            mastery: "表现不错，已掌握",
+            highlights: [],
+            focusAreas: [],
+            detail: "",
+            advice: "",
+          },
+        ],
+        careNote: "",
+      },
+      "自然亲切",
+      false,
+      "详细",
+    );
+    expect(statusOnly).toContain("两位数乘法练习");
+    expect(statusOnly).not.toContain("状态比较稳定");
+    expect(statusOnly).not.toContain("总体来说");
   });
 
   it("表情管理与晚托一致：关闭零表情，开启且无待办时文末最多 1 个", () => {

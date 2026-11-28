@@ -15,10 +15,16 @@ import {
   STYLE_PROFILE_GUARD,
 } from "./ai-prompt.mjs";
 import {
-  extractStyleSummary,
+  formatStylePreferencesSummary,
   pickNarrativeAngle,
-  sanitizeStyleText,
+  resolveStylePreferences,
+  validStylePreferences,
 } from "../src/voice-style.ts";
+import {
+  mergeSegmentProposal,
+  splitDraftSegments,
+  validateRefineProposal,
+} from "../src/refine-proposal.ts";
 import {
   dailyFeedbackIssue,
   missingDailyFacts,
@@ -185,7 +191,30 @@ const retryGuidance = {
   contradicted_fact: "依据草稿修正与记录相反的陈述和未经记录的评价。",
   missing_checked_fact: "逐项对照 wordingHints，把漏掉的勾选项补齐。missingFacts中列出具体遗漏项和已认可的措辞，须保留其含义；建议类合并表达，不可省略。",
   style_too_similar: "上次改写与原稿句式过于雷同或混入了非目标语气的词。请在保留全部事实的前提下，严格按“本次目标语气”重写开头、连接方式和建议句式，避免照搬原稿开头。",
+  refine_fact_lock: "上次精修提案遗漏了锁定的题号、否定、提醒限定或未完成项，或改动了非指定段落。请严格保留全部锁定事实并只微调指定句段。",
 };
+
+/**
+ * Robustly extracts and parses a JSON object from grounded model responses,
+ * handling Markdown ```json code fences, stray surrounding prose, empty strings, and truncated JSON.
+ */
+export function parseGroundedJson(raw) {
+  if (typeof raw !== "string") throw Error("empty_grounded_json");
+  let cleaned = raw.trim();
+  if (!cleaned) throw Error("empty_grounded_json");
+  const fenceMatch = cleaned.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fenceMatch) cleaned = fenceMatch[1].trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start === -1 || end === -1 || end <= start) {
+    throw Error("truncated_grounded_json");
+  }
+  const parsed = JSON.parse(cleaned.slice(start, end + 1));
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw Error("invalid_grounded_json");
+  }
+  return parsed;
+}
 const OPERATION_TEMPERATURE = {
   generate: 0.35,
   polish: 0.45,
@@ -217,6 +246,8 @@ export async function generateDaily(input, env) {
       operation,
       length,
       instruction,
+      targetSegmentIndex,
+      stylePreferences,
       styleProfile,
       recentAngles,
     } = input || {};
@@ -238,11 +269,20 @@ export async function generateDaily(input, env) {
       (operation === "refine" &&
         (typeof instruction !== "string" ||
           !instruction.trim() ||
-          instruction.length > 200))
+          instruction.length > 200)) ||
+      (targetSegmentIndex !== undefined &&
+        (!Number.isInteger(targetSegmentIndex) ||
+          targetSegmentIndex < 0 ||
+          targetSegmentIndex >= 20))
     )
       throw Error("input");
-    let teacherStyleProfile = null;
-    if (styleProfile !== undefined && styleProfile !== null) {
+    // Stage 2: Only controlled enum preferences may reach the model.
+    // Raw observation samples are NEVER forwarded upstream.
+    let resolvedStylePreferences = null;
+    if (stylePreferences !== undefined && stylePreferences !== null) {
+      if (!validStylePreferences(stylePreferences)) throw Error("stylePreferences");
+      resolvedStylePreferences = { ...stylePreferences };
+    } else if (styleProfile !== undefined && styleProfile !== null) {
       if (typeof styleProfile !== "object" || Array.isArray(styleProfile))
         throw Error("styleProfile");
       const rawSamples =
@@ -265,21 +305,7 @@ export async function generateDaily(input, env) {
           styleProfile.customNote.length > 300)
       )
         throw Error("styleProfile");
-      const cleanSamples = rawSamples
-        .map((s) => sanitizeStyleText(s, 360))
-        .filter(Boolean)
-        .slice(0, 2);
-      const summary = sanitizeStyleText(
-        styleProfile.summary ||
-          extractStyleSummary(rawSamples, styleProfile.customNote || ""),
-        500,
-      );
-      if (summary || cleanSamples.length) {
-        teacherStyleProfile = {
-          summary,
-          ...(cleanSamples.length ? { samples: cleanSamples } : {}),
-        };
-      }
+      resolvedStylePreferences = resolveStylePreferences(styleProfile);
     }
     let validatedRecentAngles = [];
     if (recentAngles !== undefined) {
@@ -311,12 +337,22 @@ export async function generateDaily(input, env) {
       emoji: !!emoji,
       length: length || "简短",
       recentAngles: validatedRecentAngles,
-      ...(teacherStyleProfile ? { teacherStyleProfile } : {}),
+      ...(resolvedStylePreferences
+        ? {
+            teacherStylePreferences: resolvedStylePreferences,
+            teacherStyleSummary: formatStylePreferencesSummary(
+              resolvedStylePreferences,
+            ),
+          }
+        : {}),
       ...(["polish", "restyle", "refine"].includes(operation)
         ? { draft: feedback.text }
         : {}),
       ...(operation === "refine"
-        ? { refineInstruction: String(instruction).trim() }
+        ? {
+            refineInstruction: String(instruction).trim(),
+            ...(targetSegmentIndex !== undefined ? { targetSegmentIndex } : {}),
+          }
         : {}),
     };
   } catch {
@@ -354,12 +390,26 @@ export async function generateDaily(input, env) {
       : null;
   const conflict = evidence && draftConflict(context.draft, context.record);
   if (conflict) return {status: 200, body:{text:context.draft, fallback:true, reason:"DRAFT_CONFLICT", reviewNote:conflict}};
-  const { recentFeedbacks: _history, recentAngles: _angles, ...today } = context;
+  const {
+    recentFeedbacks: _history,
+    recentAngles: _angles,
+    teacherStyleSummary: _styleSummary,
+    ...today
+  } = context;
   const selectedAngle = pickNarrativeAngle(rotation, context.recentAngles);
   const openingAngle = `切入角度：${selectedAngle.name}——${selectedAngle.prompt}`;
   const avoidOpening =
     context.draft && context.operation !== "generate"
       ? context.draft.trim().slice(0, 14)
+      : "";
+  const refineSegments =
+    context.operation === "refine" && context.draft
+      ? splitDraftSegments(context.draft)
+      : [];
+  const targetSegmentText =
+    context.targetSegmentIndex !== undefined &&
+    refineSegments[context.targetSegmentIndex]
+      ? refineSegments[context.targetSegmentIndex]
       : "";
   const modelInput = {
     ...today,
@@ -376,6 +426,12 @@ export async function generateDaily(input, env) {
     ...(context.refineInstruction
       ? { refineInstruction: context.refineInstruction }
       : {}),
+    ...(targetSegmentText
+      ? {
+          targetSegmentIndex: context.targetSegmentIndex,
+          targetSegmentText,
+        }
+      : {}),
   };
   // One attempt, then a single retry. A lone configured model is retried once.
   const attempts =
@@ -385,6 +441,7 @@ export async function generateDaily(input, env) {
   let issue = "";
   let missingFacts = [];
   let retainedAdvice = "";
+  let stripOptionalParams = false;
   const adviceSentence = /(?:建议[：:]?|下次(?:可以|先|不妨)|接下来可以)[^。！？\n]+[。！？]?/u;
   for (const [attemptIndex, model] of attempts.entries()) {
     if (remaining() < 1500) break;
@@ -392,8 +449,8 @@ export async function generateDaily(input, env) {
       ? [
           groundedPrompt,
           `本次叙事视角【${selectedAngle.name}】：${selectedAngle.prompt}`,
-          context.teacherStyleProfile
-            ? `${STYLE_PROFILE_GUARD}\n老师个人文风参考：${context.teacherStyleProfile.summary}`
+          context.teacherStyleSummary
+            ? `${STYLE_PROFILE_GUARD}\n老师个人表达偏好：${context.teacherStyleSummary}`
             : "",
         ]
           .filter(Boolean)
@@ -403,14 +460,17 @@ export async function generateDaily(input, env) {
           STYLE_CONTRACTS[context.style],
           LENGTH_CONTRACTS[context.length],
           openingAngle,
-          context.teacherStyleProfile
-            ? `${STYLE_PROFILE_GUARD}\n老师个人文风参考：${context.teacherStyleProfile.summary}`
+          context.teacherStyleSummary
+            ? `${STYLE_PROFILE_GUARD}\n老师个人表达偏好：${context.teacherStyleSummary}`
             : "",
           NATURAL_WRITING,
           WECHAT_PATTERNS,
           ADVICE_WRITING,
           SUBJECT_CONTEXT_RULES,
           DAILY_TASKS[context.operation],
+          targetSegmentText
+            ? `本次只精修第 ${context.targetSegmentIndex + 1} 段（targetSegmentText），仅输出修改后的该单段正文，不要输出其他段落，严禁删改题号、否定、提醒限定和未完成项。`
+            : "",
           layout,
           issue &&
             (context.operation === "generate"
@@ -426,8 +486,8 @@ export async function generateDaily(input, env) {
           style: context.style,
           length: context.length,
           narrativeAngle: selectedAngle.name,
-          ...(context.teacherStyleProfile
-            ? { teacherStyleProfile: context.teacherStyleProfile.summary }
+          ...(context.teacherStylePreferences
+            ? { teacherStylePreferences: context.teacherStylePreferences }
             : {}),
           facts: evidence.facts,
           actions: evidence.actions,
@@ -456,8 +516,10 @@ export async function generateDaily(input, env) {
         },
         body: JSON.stringify({
           model,
-          ...(model.startsWith("qwen-") ? { enable_thinking: false } : {}),
-          ...(evidence ? {response_format:{type:"json_object"}} : {}),
+          ...(!stripOptionalParams && model.startsWith("qwen-")
+            ? { enable_thinking: false }
+            : {}),
+          ...(evidence ? { response_format: { type: "json_object" } } : {}),
           temperature: OPERATION_TEMPERATURE[context.operation] ?? 0.35,
           max_tokens: 900,
           messages: [
@@ -468,9 +530,13 @@ export async function generateDaily(input, env) {
       });
       if (!upstream.ok) {
         await upstream.body?.cancel().catch(() => {});
-        // Auth and request-shape errors will not improve on a second call.
         if ([401, 403].includes(upstream.status))
           return templateFallback(context, "MODEL_AUTH_ERROR");
+        // Stage 2: Upstream 400 must NOT skip backup model / parameter-safe retry.
+        if (upstream.status === 400 && attemptIndex < attempts.length - 1) {
+          stripOptionalParams = true;
+          continue;
+        }
         const retryable = [408, 429].includes(upstream.status) || upstream.status >= 500;
         if (!retryable) return templateFallback(context);
         continue;
@@ -481,7 +547,8 @@ export async function generateDaily(input, env) {
         continue;
       if (evidence) {
         try {
-          const parentCopy = evidence.render(JSON.parse(text));
+          const parsed = parseGroundedJson(text);
+          const parentCopy = evidence.render(parsed);
           if (!parentCopy.trim()) return templateFallback(context);
           return {
             status: 200,
@@ -492,10 +559,38 @@ export async function generateDaily(input, env) {
               angleId: selectedAngle.id,
             },
           };
-        } catch { issue = "unsupported_evidence"; continue; }
+        } catch {
+          issue = "unsupported_evidence";
+          continue;
+        }
+      }
+      if (targetSegmentText && context.draft) {
+        text = mergeSegmentProposal(
+          context.draft,
+          context.targetSegmentIndex,
+          text.trim(),
+        );
       }
       text = formatParentText(normalizeSubjectHeadings(text), context.emoji);
       if (retainedAdvice && !adviceSentence.test(text)) text = text.trim() + "\n\n" + retainedAdvice;
+      if (context.operation === "refine" && context.draft) {
+        const recordNoteText = [
+          context.record.event || "",
+          ...Object.values(context.record.subjectChecks || {}).map(
+            (c) => c?.learningNote || "",
+          ),
+        ].join("\n");
+        const lockCheck = validateRefineProposal(
+          context.draft,
+          text,
+          recordNoteText,
+          context.targetSegmentIndex,
+        );
+        if (!lockCheck.ok) {
+          issue = "refine_fact_lock";
+          continue;
+        }
+      }
       issue = dailyFeedbackIssue(text, context.name, context.record);
       if (!issue && attemptIndex === 0 && styleNeedsRetry(text, context)) {
         issue = "style_too_similar";

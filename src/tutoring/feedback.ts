@@ -14,11 +14,11 @@ const punctuate = (value: string) => {
 };
 
 const highlightDetail: Record<string, string> = {
-  专注度高: "听讲专注度很高",
-  思路清晰: "跟着思考时思路很清晰",
-  能独立找答题线索: "能够独立找到答题线索，说明正在慢慢摸清解题思路",
-  愿意主动提问: "遇到拿不准的地方愿意主动提问",
-  订正认真: "发现问题后订正非常认真",
+  专注度高: "听讲比较专注",
+  思路清晰: "跟着思考时思路清晰",
+  能独立找答题线索: "能够独立找到答题线索",
+  愿意主动提问: "遇到拿不准的地方能主动提问",
+  订正认真: "发现问题后订正认真",
   举一反三快: "讲解后能够较快举一反三",
 };
 
@@ -83,56 +83,70 @@ function buildSubjectSection(
   }
 
   const paragraphs: string[] = [];
-  const firstPara: string[] = [];
 
-  if (topic) {
-    if (entry.highlights.length) {
-      const hText = entry.highlights
-        .map((h) => (length === "详细" ? highlightDetail[h] || h : h))
-        .join("，");
-      firstPara.push(
-        style === "温和鼓励"
-          ? `今天${shortName}在「${topic}」上有不错的表现，${hText}，这一点很值得肯定`
-          : `今天${shortName}在「${topic}」上表现不错，${hText}`,
-      );
-    } else if (entry.mastery === "表现不错，已掌握") {
-      firstPara.push(
-        `今天带${shortName}进行了${topic}，整体来看掌握情况很不错，希望继续保持`,
-      );
-    } else {
-      firstPara.push(`今天主要进行了${topic}`);
-    }
-  } else if (entry.highlights.length) {
-    const hText = entry.highlights
-      .map((h) => (length === "详细" ? highlightDetail[h] || h : h))
-      .join("，");
-    firstPara.push(`今天${shortName}课堂上${hText}`);
-  }
-
-  if (detail && !entry.focusAreas.length) {
-    firstPara.push(detail.replace(/。$/, ""));
-  } else if (entry.mastery && entry.mastery !== "表现不错，已掌握" && !entry.focusAreas.length) {
-    firstPara.push(`目前${entry.mastery}`);
-  }
-
-  if (firstPara.length) {
-    paragraphs.push(firstPara.map(punctuate).join(""));
-  }
-
+  // 有待办先写待办，有具体事件就写事件，只有作业/课题状态就简报
   if (entry.focusAreas.length) {
     const explains = entry.focusAreas
       .map((f) => focusDetail[f]?.explain || f)
       .join("；");
     const primaryPlan = focusDetail[entry.focusAreas[0]]?.plan;
     const focusSentences: string[] = [];
+    if (topic) focusSentences.push(`本节进行了${topic}`);
     focusSentences.push(
       style === "温和鼓励"
-        ? `不过，目前还可以再慢慢加强的是${explains}`
-        : `不过，目前还需要加强的是${explains}`,
+        ? `当前重点还需要加强${explains}`
+        : `目前待加强的是${explains}`,
     );
     if (detail) focusSentences.push(detail.replace(/。$/, ""));
     if (length === "详细" && primaryPlan) focusSentences.push(primaryPlan);
     paragraphs.push(focusSentences.map(punctuate).join(""));
+
+    if (entry.highlights.length) {
+      const hText = entry.highlights
+        .map((h) => (length === "详细" ? highlightDetail[h] || h : h))
+        .join("，");
+      paragraphs.push(
+        punctuate(
+          style === "温和鼓励"
+            ? `课上做到较好的地方是${hText}`
+            : `另外，课上${hText}`,
+        ),
+      );
+    }
+  } else {
+    const firstPara: string[] = [];
+    if (detail) {
+      if (topic) firstPara.push(`本节进行了${topic}`);
+      firstPara.push(detail.replace(/。$/, ""));
+      if (entry.highlights.length) {
+        const hText = entry.highlights
+          .map((h) => (length === "详细" ? highlightDetail[h] || h : h))
+          .join("，");
+        firstPara.push(`课上${hText}`);
+      }
+    } else if (topic) {
+      if (entry.highlights.length) {
+        const hText = entry.highlights
+          .map((h) => (length === "详细" ? highlightDetail[h] || h : h))
+          .join("，");
+        firstPara.push(`今天${shortName}在「${topic}」上${hText}`);
+      } else if (entry.mastery) {
+        firstPara.push(`今天进行了${topic}，目前${entry.mastery}`);
+      } else {
+        firstPara.push(`今天进行了${topic}`);
+      }
+    } else if (entry.highlights.length) {
+      const hText = entry.highlights
+        .map((h) => (length === "详细" ? highlightDetail[h] || h : h))
+        .join("，");
+      firstPara.push(`今天${shortName}课堂上${hText}`);
+    } else if (entry.mastery) {
+      firstPara.push(`目前${entry.mastery}`);
+    }
+
+    if (firstPara.length) {
+      paragraphs.push(firstPara.map(punctuate).join(""));
+    }
   }
 
   if (advice) {
@@ -239,26 +253,14 @@ export function createTutoringFeedback(
     );
   }
 
-  // Warm closing summary (in detailed mode or non-professional mode when multiple facts exist)
+  // 仅在存在明确待跟进项且详细模式时补一句具体动作收尾，绝不输出空泛推断套话
   if (length === "详细" && style !== "简洁专业" && activeEntries.length > 0) {
-    const firstHighlight = activeEntries.find((e) => e.highlights.length > 0);
     const firstFocus = activeEntries.find((e) => e.focusAreas.length > 0);
-    const closing: string[] = [];
-    if (firstHighlight) {
-      closing.push(
-        `总体来说，今天${shortName}的学习表现很不错，尤其是${firstHighlight.subject}${firstHighlight.highlights[0]}，是一个值得肯定的进步！`,
-      );
-    } else {
-      closing.push(`总体来说，今天${shortName}的学习状态比较稳定。`);
-    }
     if (firstFocus) {
-      closing.push(
-        `接下来我们继续把${firstFocus.focusAreas[0].replace(/待加强$/, "")}练起来，一点点把细节做扎实。`,
+      blocks.push(
+        `接下来课上会继续围绕「${firstFocus.focusAreas[0].replace(/待加强$/, "")}」做针对练习，在家练习遇到拿不准的地方随时微信沟通。`,
       );
-    } else {
-      closing.push("在家练习时如果有拿不准的地方，随时在微信上跟我沟通。");
     }
-    blocks.push(closing.join(""));
   }
 
   const formatted = formatParentText(blocks.join("\n\n"), emoji);

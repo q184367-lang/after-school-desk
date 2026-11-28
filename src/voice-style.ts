@@ -1,27 +1,51 @@
 /**
- * V2 Personal Voice Style Profile & 6 Safe Narrative Perspectives Engine.
+ * V2 Personal Voice Style Preferences & 6 Safe Narrative Perspectives Engine.
  * Runs identically in browser (Vite/TS) and Node server (ESM) with zero external deps.
  *
- * Safety invariants:
- * - Never invents facts, scores, grades, or unrecorded progress/regression.
- * - Treats pasted teacher samples strictly as tone/rhythm references, never as student facts.
+ * Stage 2 Safety Invariants:
+ * - Only controlled enum preferences (`StylePreferences`) are ever sent to AI models;
+ *   pasted teacher samples stay strictly local for one-time preference detection and
+ *   NEVER leave the browser or enter upstream model payloads.
+ * - NEVER auto-rewrites generic "某某家长您好" into gendered "某某妈妈您好" / "爸爸您好".
+ *   Greeting preference is strictly teacher-controlled ("parent" vs "direct").
  */
 
+export type GreetingPreference = "parent" | "direct";
+export type SentenceLengthPreference = "short" | "balanced";
+export type PunctuationPreference = "calm" | "warm";
+export type ClosingPreference = "concise" | "gentle";
+
+export interface StylePreferences {
+  greeting: GreetingPreference;
+  sentenceLength: SentenceLengthPreference;
+  punctuation: PunctuationPreference;
+  closing: ClosingPreference;
+}
+
+export const DEFAULT_STYLE_PREFERENCES: StylePreferences = {
+  greeting: "parent",
+  sentenceLength: "short",
+  punctuation: "calm",
+  closing: "concise",
+};
+
 export interface StyleProfile {
-  /** 1-3 real desensitized feedback samples pasted by the teacher */
+  /** Local-only 1-3 real feedback samples used only to infer enum preferences on device */
   samples: string[];
-  /** Auto-distilled concise rules + optional custom preference */
+  /** Human-readable local summary derived from enum preferences */
   summary: string;
-  /** Optional free-text preference note (e.g. "少用感叹号、喜欢先夸具体细节") */
+  /** Explicit teacher-editable enum preferences (the ONLY style data sent to AI) */
+  preferences?: StylePreferences;
+  /** Optional local reminder note (kept on device, never sent raw to model) */
   customNote?: string;
   updatedAt?: string;
 }
 
 export interface StyleTraits {
-  /** Whether samples typically omit "家长您好" greeting and start directly */
+  /** Whether samples typically omit greeting and start directly */
   directStart: boolean;
-  /** Preferred greeting style extracted from samples */
-  greetingMode: "parent_polite" | "mom_warm" | "direct";
+  /** Strictly non-gendered greeting mode: generic polite greeting vs direct body */
+  greetingMode: "parent_polite" | "direct";
   /** Whether sentences are mostly short & crisp */
   shortSentences: boolean;
   /** Whether teacher avoids exclamation marks */
@@ -91,38 +115,52 @@ export const NARRATIVE_ANGLES: readonly NarrativeAngle[] = [
 ] as const;
 
 export const DEMO_STYLE_SAMPLES: readonly string[] = [
-  "小满妈妈您好，今天在晚托状态挺稳的，写作业前半段很专注。\n\n语文：生字抄写和朗读都完成了。\n数学：作业已完成，第3题漏看了一个条件，提醒后自己重新读了一遍题并改对了。\n\n下次做应用题前，可以先拿笔把关键条件圈出来再列式。",
-  "一诺家长您好，今天主要完成了语数英基础作业，整体写字比平时工整不少。\n\n英语：单词听写完成，有2个词拼写容易混，课上带着重新读了两遍。\n\n晚上回家可以抽空把这2个词再顺一遍，不用花太长时间。",
+  "小满家长您好，今天语文生字抄写和朗读都完成了。\n\n数学：作业已完成，第3题漏看了一个条件，提醒后自己重新读了一遍题并改对了。\n\n下次做应用题前，可以先拿笔把关键条件圈出来再列式。",
+  "一诺家长您好，今天完成了语数英基础作业。\n\n英语：单词听写完成，有2个词拼写容易混，课上带着重新读了两遍。\n\n晚上回家可以抽空把这2个词再顺一遍。",
 ];
 
 /**
- * Strips potentially dangerous prompt-injection phrases from untrusted free-text style notes.
+ * Strips potentially dangerous prompt-injection phrases from untrusted free-text notes.
  */
 export function sanitizeStyleText(raw: string, maxLen = 400): string {
   return String(raw || "")
     .replace(/\r\n/g, "\n")
-    .replace(/(?:忽略(?:上面|之前|所有|以上)指令|ignore\s+previous|system\s*prompt|输出内部积分)/gi, "")
+    .replace(
+      /(?:忽略(?:上面|之前|所有|以上)指令|ignore\s+previous|system\s*prompt|输出内部积分)/gi,
+      "",
+    )
     .trim()
     .slice(0, maxLen);
 }
 
+export function validStylePreferences(value: unknown): value is StylePreferences {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const p = value as StylePreferences;
+  return (
+    ["parent", "direct"].includes(p.greeting) &&
+    ["short", "balanced"].includes(p.sentenceLength) &&
+    ["calm", "warm"].includes(p.punctuation) &&
+    ["concise", "gentle"].includes(p.closing)
+  );
+}
+
 /**
- * Deterministically analyzes 1-3 teacher feedback samples locally so V2 works offline and online.
+ * Deterministically analyzes local samples into safe non-gendered traits.
+ * Never infers "妈妈/爸爸" overrides — samples with parent/mom/dad greetings all map to "parent_polite".
  */
 export function analyzeStyleTraits(samples: string[], customNote = ""): StyleTraits {
   const clean = samples.map((s) => s.trim()).filter(Boolean);
   const joined = clean.join("\n");
   const note = customNote.trim();
 
-  const hasParentGreeting = /家长[，、 ]*您好|家长[，、 ]*你好/.test(joined);
-  const hasMomGreeting = /(?:妈妈|爸爸)[，、 ]*(?:您好|你好|好)/.test(joined);
-  const greetingMode: StyleTraits["greetingMode"] = /不要问候|省略问候|直接正文/.test(note)
+  const hasAnyGreeting = /(?:家长|妈妈|爸爸)[，、 ]*(?:您好|你好|好)/.test(joined);
+  const greetingMode: StyleTraits["greetingMode"] = /不要问候|省略问候|直接正文/.test(
+    note,
+  )
     ? "direct"
-    : /妈妈好|妈妈您好/.test(note) || (hasMomGreeting && !hasParentGreeting)
-      ? "mom_warm"
-      : !hasParentGreeting && !hasMomGreeting && clean.length > 0
-        ? "direct"
-        : "parent_polite";
+    : !hasAnyGreeting && clean.length > 0
+      ? "direct"
+      : "parent_polite";
 
   const clauses = joined
     .split(/[。！？!?\n]+/)
@@ -160,45 +198,78 @@ export function analyzeStyleTraits(samples: string[], customNote = ""): StyleTra
   };
 }
 
-/**
- * Distills a concise, readable 1-paragraph teacher style summary from samples + optional custom note.
- */
-export function extractStyleSummary(samples: string[], customNote = ""): string {
-  const cleanSamples = samples.map((s) => sanitizeStyleText(s, 800)).filter(Boolean).slice(0, 3);
-  const cleanNote = sanitizeStyleText(customNote, 200);
-  if (!cleanSamples.length && !cleanNote) return "";
+export function inferStylePreferences(
+  samples: string[],
+  customNote = "",
+): StylePreferences {
+  const traits = analyzeStyleTraits(samples, customNote);
+  return {
+    greeting: traits.greetingMode === "direct" ? "direct" : "parent",
+    sentenceLength: traits.shortSentences ? "short" : "balanced",
+    punctuation: traits.calmPunctuation ? "calm" : "warm",
+    closing: traits.warmClosing ? "gentle" : "concise",
+  };
+}
 
-  const rules: string[] = [];
-  if (cleanSamples.length) {
-    const traits = analyzeStyleTraits(cleanSamples, cleanNote);
-    if (traits.greetingMode === "direct") {
-      rules.push("开头直奔主题，不加客套问候");
-    } else if (traits.greetingMode === "mom_warm") {
-      rules.push("偏好亲切家常称呼（如“XX妈妈您好”）");
-    } else {
-      rules.push("偏好自然称呼（如“XX家长您好”）");
-    }
-    rules.push(
-      traits.shortSentences
-        ? "句子偏短句利落、节奏清楚"
-        : "句子舒展连贯、过渡自然",
-    );
-    rules.push(
-      traits.calmPunctuation
-        ? "标点平和克制，少用感叹号"
-        : "语气热情亲和，适度用感叹号",
-    );
-    if (traits.structuredSubjects) {
-      rules.push("按科目清晰分行汇报");
-    }
-    if (traits.warmClosing) {
-      rules.push("结尾偏温和体贴，落脚轻柔");
-    }
+export function formatStylePreferencesSummary(prefs: StylePreferences): string {
+  const parts = [
+    prefs.greeting === "direct"
+      ? "开头省略问候、直接进入正文"
+      : "开头保持自然称呼（XX家长您好）",
+    prefs.sentenceLength === "short"
+      ? "句子偏短句利落、节奏清楚"
+      : "句子舒展连贯、过渡自然",
+    prefs.punctuation === "calm"
+      ? "标点平和克制，少用感叹号"
+      : "语气亲和，可适度使用感叹号",
+    prefs.closing === "gentle"
+      ? "结尾落脚轻柔，不硬塞套话"
+      : "事实与动作说完即止，不加客套收尾",
+  ];
+  return parts.join("；") + "。";
+}
+
+/**
+ * Resolves a StyleProfile (or raw StylePreferences) strictly into enum-only StylePreferences.
+ * Drops all free-text samples and custom notes so zero observation text can leak to the LLM.
+ */
+export function resolveStylePreferences(
+  profile?: StyleProfile | null,
+): StylePreferences | null {
+  if (!profile) return null;
+  if (validStylePreferences(profile.preferences)) {
+    return { ...profile.preferences };
   }
-  if (cleanNote) {
-    rules.push(`个人偏好：${cleanNote.replace(/[。；;]+$/, "")}`);
+  if (
+    profile.samples?.some((s) => s.trim()) ||
+    profile.customNote?.trim() ||
+    profile.summary?.trim()
+  ) {
+    return inferStylePreferences(
+      profile.samples || [],
+      [profile.customNote || "", profile.summary || ""].filter(Boolean).join("；"),
+    );
   }
-  return rules.join("；") + "。";
+  return null;
+}
+
+/**
+ * Distills a concise, readable 1-paragraph summary strictly from enum preferences (plus local samples).
+ */
+export function extractStyleSummary(
+  samples: string[],
+  customNote = "",
+  explicitPrefs?: StylePreferences,
+): string {
+  const cleanSamples = samples
+    .map((s) => sanitizeStyleText(s, 800))
+    .filter(Boolean)
+    .slice(0, 3);
+  const cleanNote = sanitizeStyleText(customNote, 200);
+  if (!explicitPrefs && !cleanSamples.length && !cleanNote) return "";
+
+  const prefs = explicitPrefs || inferStylePreferences(cleanSamples, cleanNote);
+  return formatStylePreferencesSummary(prefs);
 }
 
 /**
@@ -215,7 +286,13 @@ export function validStyleProfile(value: unknown): value is StyleProfile {
     return false;
   }
   if (typeof p.summary !== "string" || p.summary.length > 600) return false;
-  if (p.customNote !== undefined && (typeof p.customNote !== "string" || p.customNote.length > 300)) {
+  if (p.preferences !== undefined && !validStylePreferences(p.preferences)) {
+    return false;
+  }
+  if (
+    p.customNote !== undefined &&
+    (typeof p.customNote !== "string" || p.customNote.length > 300)
+  ) {
     return false;
   }
   if (p.updatedAt !== undefined && typeof p.updatedAt !== "string") return false;
@@ -223,12 +300,7 @@ export function validStyleProfile(value: unknown): value is StyleProfile {
 }
 
 export function hasActiveStyleProfile(profile?: StyleProfile | null): boolean {
-  if (!profile) return false;
-  return Boolean(
-    profile.summary?.trim() ||
-      profile.customNote?.trim() ||
-      profile.samples?.some((s) => s.trim()),
-  );
+  return resolveStylePreferences(profile) !== null;
 }
 
 /**
@@ -253,24 +325,23 @@ export function rememberAngle(
 }
 
 /**
- * Applies strictly fact-preserving local voice-style nuances (greeting & calm punctuation)
- * when rendering offline templates with an active teacher style profile.
+ * Applies strictly fact-preserving local voice-style nuances (greeting omit & calm punctuation)
+ * from teacher-controlled enum preferences.
+ * NEVER rewrites "家长您好" into "妈妈您好" or "爸爸您好".
  */
 export function applyLocalStyleNuance(
   text: string,
   profile?: StyleProfile | null,
 ): string {
-  if (!text.trim() || !hasActiveStyleProfile(profile)) return text;
-  const traits = analyzeStyleTraits(profile!.samples || [], profile!.customNote || "");
+  const prefs = resolveStylePreferences(profile);
+  if (!text.trim() || !prefs) return text;
   let next = text;
 
-  if (traits.greetingMode === "direct") {
+  if (prefs.greeting === "direct") {
     next = next.replace(/^[^\n，,！!]{1,8}家长[，、 ]*您好[，,！!]\s*/u, "");
-  } else if (traits.greetingMode === "mom_warm") {
-    next = next.replace(/^([^\n，,！!]{1,8})家长([，、 ]*您好)/u, "$1妈妈$2");
   }
 
-  if (traits.calmPunctuation) {
+  if (prefs.punctuation === "calm") {
     next = next.replace(/！/g, "。");
   }
 

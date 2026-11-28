@@ -20,7 +20,15 @@ import { appendVoiceTranscript } from "../voice-input";
 import { pickNarrativeAngle, rememberAngle } from "../voice-style";
 import { timeLabel } from "../ui/Common";
 import { RefineBar } from "../ui/RefineBar";
+import { RefineProposalBox } from "../ui/RefineProposalBox";
 import { VoiceMicButton } from "../ui/VoiceMicButton";
+import {
+  buildLocalSegmentProposal,
+  buildRefineDiff,
+  extractFactLocks,
+  validateRefineProposal,
+  type RefineProposal,
+} from "../refine-proposal";
 import {
   blankLesson,
   blankSubjectEntry,
@@ -68,6 +76,9 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
   const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>("after");
   const [focusedSubject, setFocusedSubject] = useState<string>("");
   const [inlineEditPreview, setInlineEditPreview] = useState(false);
+  const [pendingProposal, setPendingProposal] = useState<RefineProposal | null>(
+    null,
+  );
   const [historyStudentId, setHistoryStudentId] = useState<string>("all");
   const [addingStudent, setAddingStudent] = useState(false);
   const [newName, setNewName] = useState("");
@@ -343,60 +354,58 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
     });
   };
 
-  const refineTutoring = (instruction: string) => {
-    if (!activeLesson || !activeStudent || feedbackKind !== "after") return;
-    let nextStyle: Style = data.settings.style;
-    let nextLen: "简短" | "详细" = data.settings.length;
-    let matched = false;
-    if (/精简|简短|短一点|压缩/.test(instruction)) {
-      nextLen = "简短";
-      matched = true;
-    } else if (/详细|展开|丰满/.test(instruction)) {
-      nextLen = "详细";
-      matched = true;
-    }
-    if (/鼓励|柔和|温暖|温柔/.test(instruction)) {
-      nextStyle = "温和鼓励";
-      matched = true;
-    } else if (/专业|干练|简洁/.test(instruction)) {
-      nextStyle = "简洁专业";
-      matched = true;
-    } else if (/亲切|自然|口语/.test(instruction)) {
-      nextStyle = "自然亲切";
-      matched = true;
-    }
-    if (/换个开头|换个说法/.test(instruction)) {
-      nextStyle =
-        data.settings.style === "自然亲切"
-          ? "温和鼓励"
-          : data.settings.style === "温和鼓励"
-            ? "简洁专业"
-            : "自然亲切";
-      matched = true;
-    }
-    if (!matched) {
-      notify("家教 Demo 当前为本地模板，接入真实 AI 后支持任意一句话精修");
+  const applyTutoringProposal = () => {
+    if (!activeLesson || !pendingProposal) return;
+    const slot = readTutoringSlot(activeLesson, "after");
+    if (slot.text.trim() !== pendingProposal.original.trim()) {
+      setPendingProposal(null);
+      notify("原稿已变动，请重新生成精修提案");
       return;
     }
-    const text = createTutoringFeedback(
-      activeStudent,
-      activeLesson,
-      nextStyle,
-      data.settings.emoji,
-      nextLen,
-      !!data.settings.sectionIcons,
+    updateActiveSlot({ text: pendingProposal.proposed, copiedAt: null }, "after");
+    setPendingProposal(null);
+    notify("已应用家教精修提案，请核对后复制发送");
+  };
+
+  const rejectTutoringProposal = () => {
+    setPendingProposal(null);
+    notify("已放弃精修提案，保留原稿");
+  };
+
+  const refineTutoring = (instruction: string, targetSegmentIndex?: number) => {
+    if (!activeLesson || !activeStudent || feedbackKind !== "after") return;
+    const slot = readTutoringSlot(activeLesson, "after");
+    if (!slot.text.trim()) return;
+    const proposed = buildLocalSegmentProposal(
+      slot.text,
+      instruction,
+      targetSegmentIndex,
     );
-    const now = new Date().toISOString();
-    persist({
-      ...data,
-      settings: { ...data.settings, style: nextStyle, length: nextLen },
-      lessons: data.lessons.map((l) =>
-        l.id === activeLesson.id
-          ? patchTutoringSlot(l, "after", { text, copiedAt: null }, now)
-          : l,
-      ),
+    if (!proposed) {
+      notify("当前未连 AI 且该句段暂无可安全微调的本地规则，已保留原稿");
+      return;
+    }
+    const validation = validateRefineProposal(
+      slot.text,
+      proposed,
+      activeLesson.subjectEntries.map((e) => e.detail).join("\n"),
+      targetSegmentIndex,
+    );
+    if (!validation.ok) {
+      notify(validation.reason || "精修提案未通过事实锁校验，已保留原稿");
+      return;
+    }
+    const locks = extractFactLocks(slot.text);
+    setPendingProposal({
+      original: slot.text,
+      proposed,
+      instruction,
+      targetSegmentIndex,
+      source: "local",
+      lockedCount: locks.length,
+      diff: buildRefineDiff(slot.text, proposed),
     });
-    notify(`已按「${instruction}」调整家教反馈`);
+    notify("已生成精修提案，请核对差异后决定是否应用");
   };
 
   const handleCopy = async () => {
@@ -523,6 +532,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
       if (kind === feedbackKind) return;
       setFeedbackKind(kind);
       setInlineEditPreview(false);
+      setPendingProposal(null);
     };
 
     const toggleEntryTag = (
@@ -1140,8 +1150,16 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       <div className="preview-adjust-body">
                         <RefineBar
                           disabled={locked || !activeSlot.text.trim()}
+                          draftText={activeSlot.text}
                           onRefine={refineTutoring}
                         />
+                        {pendingProposal && (
+                          <RefineProposalBox
+                            proposal={pendingProposal}
+                            onApply={applyTutoringProposal}
+                            onReject={rejectTutoringProposal}
+                          />
+                        )}
                         <button
                           type="button"
                           className="text-button preview-edit-link"
@@ -1234,10 +1252,20 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       </button>
                     </div>
                     {feedbackKind === "after" && (
-                      <RefineBar
-                        disabled={locked || !activeSlot.text.trim()}
-                        onRefine={refineTutoring}
-                      />
+                      <>
+                        <RefineBar
+                          disabled={locked || !activeSlot.text.trim()}
+                          draftText={activeSlot.text}
+                          onRefine={refineTutoring}
+                        />
+                        {pendingProposal && (
+                          <RefineProposalBox
+                            proposal={pendingProposal}
+                            onApply={applyTutoringProposal}
+                            onReject={rejectTutoringProposal}
+                          />
+                        )}
+                      </>
                     )}
                     <div className="draft-options">
                       <label>

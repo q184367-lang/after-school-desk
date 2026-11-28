@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { ChevronDown, Copy, MessageCircle, Sparkles } from "lucide-react";
 import type { Feedback, Student } from "../domain";
+import type { RefineProposal } from "../refine-proposal";
 import { RefineBar } from "./RefineBar";
+import { RefineProposalBox } from "./RefineProposalBox";
 
 export interface DesktopPreviewCardProps {
   f: Feedback;
@@ -11,9 +13,12 @@ export interface DesktopPreviewCardProps {
   readOnly: boolean;
   canMoveNext: boolean;
   nextPending?: Student;
+  proposal?: RefineProposal | null;
   onEditText: (text: string) => void;
   onPolish: () => void;
-  onRefine: (instruction: string) => void;
+  onRefine: (instruction: string, targetSegmentIndex?: number) => void;
+  onApplyProposal?: () => void;
+  onRejectProposal?: () => void;
   onCopy: () => void;
   onShareWeChat: () => void;
   onMarkAndNext: () => void;
@@ -29,9 +34,12 @@ export function DesktopPreviewCard({
   readOnly,
   canMoveNext,
   nextPending,
+  proposal,
   onEditText,
   onPolish,
   onRefine,
+  onApplyProposal,
+  onRejectProposal,
   onCopy,
   onShareWeChat,
   onMarkAndNext,
@@ -155,8 +163,16 @@ export function DesktopPreviewCard({
                 <RefineBar
                   disabled={readOnly || !f.text.trim()}
                   busy={busy}
+                  draftText={f.text}
                   onRefine={onRefine}
                 />
+                {proposal && onApplyProposal && onRejectProposal && (
+                  <RefineProposalBox
+                    proposal={proposal}
+                    onApply={onApplyProposal}
+                    onReject={onRejectProposal}
+                  />
+                )}
               </div>
             </details>
           )}
