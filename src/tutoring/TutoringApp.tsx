@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Copy,
   Download,
-  HeartHandshake,
   History,
   Lock,
   MessageCircle,
@@ -30,7 +29,6 @@ import {
   blankLesson,
   blankSubjectEntry,
   bootTutoringData,
-  CARE_QUICK_NOTES,
   FOCUS_TAGS,
   HIGHLIGHT_TAGS,
   latestMemoForStudent,
@@ -905,67 +903,6 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       </div>
                     </section>
                   )}
-
-                  <section className="surface subject-record-card tutoring-care-card">
-                    <div className="subject-card-heading">
-                      <h2>
-                        <HeartHandshake
-                          size={16}
-                          style={{ verticalAlign: "-2px", marginRight: 6 }}
-                        />
-                        另外提醒（身体 / 状态关怀）
-                      </h2>
-                      <span>选填</span>
-                    </div>
-                    <div className="choices">
-                      {CARE_QUICK_NOTES.map((snippet, idx) => (
-                        <button
-                          type="button"
-                          key={idx}
-                          className={
-                            activeLesson.careNote === snippet
-                              ? "choice chosen"
-                              : "choice"
-                          }
-                          onClick={() =>
-                            updateLesson({
-                              careNote:
-                                activeLesson.careNote === snippet ? "" : snippet,
-                            })
-                          }
-                        >
-                          {idx === 0
-                            ? "流鼻涕 / 留意着凉"
-                            : idx === 1
-                              ? "略显疲惫 / 早点休息"
-                              : "精神状态饱满"}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="tutoring-care-input-row">
-                      <input
-                        type="text"
-                        aria-label="另外提醒内容"
-                        placeholder="例如：今天上课时发现孩子有点流鼻涕，今晚可以留意休息、多喝水。"
-                        value={activeLesson.careNote}
-                        onChange={(e) => updateLesson({ careNote: e.target.value })}
-                      />
-                      <VoiceMicButton
-                        label="状态关怀语音输入"
-                        disabled={locked}
-                        compact
-                        onTranscript={(chunk) =>
-                          updateLesson({
-                            careNote: appendVoiceTranscript(
-                              activeLesson.careNote,
-                              chunk,
-                            ),
-                          })
-                        }
-                        onNotify={notify}
-                      />
-                    </div>
-                  </section>
 
                   <details className="tutoring-private-memo">
                     <summary>
