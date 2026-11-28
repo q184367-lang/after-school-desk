@@ -21,7 +21,13 @@ import { pickNarrativeAngle, rememberAngle } from "../voice-style";
 import { timeLabel } from "../ui/Common";
 import { RefineBar } from "../ui/RefineBar";
 import { RefineProposalBox } from "../ui/RefineProposalBox";
+import { NoteSplitPanel } from "../ui/NoteSplitPanel";
 import { VoiceMicButton } from "../ui/VoiceMicButton";
+import {
+  applyTutoringSplit,
+  splitTutoringNote,
+  type TutoringSplitResult,
+} from "../note-splitter";
 import {
   buildLocalSegmentProposal,
   buildRefineDiff,
@@ -79,6 +85,13 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
   const [pendingProposal, setPendingProposal] = useState<RefineProposal | null>(
     null,
   );
+  const [splitPreview, setSplitPreview] = useState<TutoringSplitResult | null>(
+    null,
+  );
+  const [lessonBeforeSplit, setLessonBeforeSplit] = useState<Pick<
+    TutoringLesson,
+    "subjectEntries" | "quickNote"
+  > | null>(null);
   const [historyStudentId, setHistoryStudentId] = useState<string>("all");
   const [addingStudent, setAddingStudent] = useState(false);
   const [newName, setNewName] = useState("");
@@ -667,6 +680,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       <VoiceMicButton
                         label="语音速记本节辅导"
                         disabled={locked}
+                        contextKey={`${activeLesson.id}:${activeLesson.sessionNumber}:${activeLesson.date}:${activeLesson.updatedAt}`}
                         onTranscript={(chunk) =>
                           updateLesson({
                             quickNote: appendVoiceTranscript(
@@ -680,10 +694,84 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                     </div>
                     <textarea
                       id="tutoring-quick-note"
-                      placeholder="例如：今天主要带小满练了语文阅读找线索、听写了U5单词预习U6，表现不错，有点流鼻涕提醒家长注意休息……"
+                      placeholder="例如：语文阅读理解能独立找线索但表达需加强；英语听写U5单词已掌握……"
                       value={activeLesson.quickNote || ""}
-                      onChange={(e) => updateLesson({ quickNote: e.target.value })}
+                      onChange={(e) => {
+                        setSplitPreview(null);
+                        updateLesson({ quickNote: e.target.value });
+                      }}
                     />
+                    {((activeLesson.quickNote || "").trim() || lessonBeforeSplit) &&
+                      !locked && (
+                        <div className="note-split-trigger-row">
+                          {(activeLesson.quickNote || "").trim() && (
+                            <button
+                              type="button"
+                              className="choice note-split-btn"
+                              onClick={() =>
+                                setSplitPreview(
+                                  splitTutoringNote(activeLesson.quickNote || ""),
+                                )
+                              }
+                            >
+                              拆科预览（显式科目词）
+                            </button>
+                          )}
+                          {lessonBeforeSplit && (
+                            <button
+                              type="button"
+                              className="text-button"
+                              onClick={() => {
+                                updateLesson({
+                                  subjectEntries: lessonBeforeSplit.subjectEntries,
+                                  quickNote: lessonBeforeSplit.quickNote,
+                                });
+                                setLessonBeforeSplit(null);
+                                setSplitPreview(null);
+                                notify("已撤销上次拆科");
+                              }}
+                            >
+                              撤销上次拆科
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    {splitPreview && !locked && (
+                      <NoteSplitPanel
+                        candidates={splitPreview.candidates.map((c) => ({
+                          id: c.id,
+                          subjectLabel: c.subject,
+                          rawClause: c.rawClause,
+                          candidateMeta: c.candidateMastery
+                            ? `候选掌握度：${c.candidateMastery}`
+                            : undefined,
+                          candidateText: c.candidateDetail,
+                        }))}
+                        ambiguousClauses={splitPreview.ambiguousClauses}
+                        onConfirm={(selectedIds) => {
+                          const accepted = splitPreview.candidates.filter((c) =>
+                            selectedIds.includes(c.id),
+                          );
+                          const unselectedRaw = splitPreview.candidates
+                            .filter((c) => !selectedIds.includes(c.id))
+                            .map((c) => c.rawClause);
+                          const remaining = [
+                            ...unselectedRaw,
+                            ...splitPreview.ambiguousClauses,
+                          ];
+                          setLessonBeforeSplit({
+                            subjectEntries: activeLesson.subjectEntries,
+                            quickNote: activeLesson.quickNote,
+                          });
+                          updateLesson(
+                            applyTutoringSplit(activeLesson, accepted, remaining),
+                          );
+                          setSplitPreview(null);
+                          notify(`已按确认结果填入 ${accepted.length} 条科目记录`);
+                        }}
+                        onCancel={() => setSplitPreview(null)}
+                      />
+                    )}
                   </div>
 
                   <div className="tutoring-meta-grid">
@@ -893,6 +981,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                               disabled={locked}
                               compact
                               showHint
+                              contextKey={`${activeLesson.id}:${activeLesson.sessionNumber}:${activeLesson.date}:${activeLesson.updatedAt}`}
                               onTranscript={(chunk) =>
                                 updateSubjectEntry(focusedEntry.subject, {
                                   detail: appendVoiceTranscript(
@@ -929,6 +1018,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                               disabled={locked}
                               compact
                               showHint
+                              contextKey={`${activeLesson.id}:${activeLesson.sessionNumber}:${activeLesson.date}:${activeLesson.updatedAt}`}
                               onTranscript={(chunk) =>
                                 updateSubjectEntry(focusedEntry.subject, {
                                   advice: appendVoiceTranscript(

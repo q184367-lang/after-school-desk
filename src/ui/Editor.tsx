@@ -12,8 +12,14 @@ import {
   type RefineProposal,
 } from "../refine-proposal";
 import { VoiceMicButton } from "./VoiceMicButton";
+import { NoteSplitPanel } from "./NoteSplitPanel";
 import { RefineBar } from "./RefineBar";
 import { RefineProposalBox } from "./RefineProposalBox";
+import {
+  applyAfterSchoolSplit,
+  splitAfterSchoolNote,
+  type AfterSchoolSplitResult,
+} from "../note-splitter";
 import { DesktopPreviewCard } from "./DesktopPreviewCard";
 import { forwardToWeChat } from "../wechat-share";
 import { parentReviewNotes } from "../subject-record";
@@ -96,6 +102,10 @@ export function Editor({
   const [pendingProposal, setPendingProposal] = useState<RefineProposal | null>(
     null,
   );
+  const [splitPreview, setSplitPreview] =
+    useState<AfterSchoolSplitResult | null>(null);
+  const [recordBeforeSplit, setRecordBeforeSplit] =
+    useState<Observation | null>(null);
   const student = data.students.find((s) => s.id === selection.id),
     f =
       data.feedbacks[key(selection.id, selection.date)] ||
@@ -759,12 +769,13 @@ export function Editor({
                         <span aria-hidden="true">🎙️ </span>一句话语音速记
                       </label>
                       <small className="muted">
-                        说出今天的整体表现，也可直接补充下方分科情况
+                        写明「语文/数学/英语」后可先拆科预览，含糊句留在速记待确认
                       </small>
                     </div>
                     <VoiceMicButton
                       label="一句话语音速记"
                       disabled={locked || busy || readOnly}
+                      contextKey={`${f.studentId}:${f.date}:${f.updatedAt}`}
                       onTranscript={(spoken) =>
                         updateRecord({
                           ...f.record,
@@ -777,17 +788,83 @@ export function Editor({
                   <textarea
                     id="event"
                     aria-label="具体事件"
-                    placeholder="直接点右侧录音或输入，例如：今天主动帮同桌捡还铅笔，数学第3题漏看条件提醒后已订正……"
+                    placeholder="直接点右侧录音或输入，例如：语文作业已完成，数学基本完成第3题漏看条件提醒后已订正，英语作业留在学校……"
                     value={f.record.event}
-                    onChange={(e) =>
-                      updateRecord({ ...f.record, event: e.target.value })
-                    }
+                    onChange={(e) => {
+                      setSplitPreview(null);
+                      updateRecord({ ...f.record, event: e.target.value });
+                    }}
                   />
+                  {(f.record.event.trim() || recordBeforeSplit) && !locked && (
+                    <div className="note-split-trigger-row">
+                      {f.record.event.trim() && (
+                        <button
+                          type="button"
+                          className="choice note-split-btn"
+                          onClick={() =>
+                            setSplitPreview(splitAfterSchoolNote(f.record.event))
+                          }
+                        >
+                          拆科预览（显式科目词）
+                        </button>
+                      )}
+                      {recordBeforeSplit && (
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => {
+                            updateRecord(recordBeforeSplit);
+                            setRecordBeforeSplit(null);
+                            setSplitPreview(null);
+                            notify("已撤销上次拆科");
+                          }}
+                        >
+                          撤销上次拆科
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {splitPreview && !locked && (
+                    <NoteSplitPanel
+                      candidates={splitPreview.candidates.map((c) => ({
+                        id: c.id,
+                        subjectLabel: c.subjectName,
+                        rawClause: c.rawClause,
+                        candidateMeta: c.candidateStatus
+                          ? `候选状态：${c.candidateStatus}`
+                          : undefined,
+                        candidateText: c.candidateNote || undefined,
+                      }))}
+                      ambiguousClauses={splitPreview.ambiguousClauses}
+                      onConfirm={(selectedIds) => {
+                        const accepted = splitPreview.candidates.filter((c) =>
+                          selectedIds.includes(c.id),
+                        );
+                        const unselectedRaw = splitPreview.candidates
+                          .filter((c) => !selectedIds.includes(c.id))
+                          .map((c) => c.rawClause);
+                        const remaining = [
+                          ...unselectedRaw,
+                          ...splitPreview.ambiguousClauses,
+                        ];
+                        setRecordBeforeSplit(f.record);
+                        updateRecord(
+                          applyAfterSchoolSplit(f.record, accepted, remaining),
+                        );
+                        setSplitPreview(null);
+                        notify(
+                          `已按确认结果填入 ${accepted.length} 条分科记录${remaining.length ? "，其余留在速记框" : ""}`,
+                        );
+                      }}
+                      onCancel={() => setSplitPreview(null)}
+                    />
+                  )}
                 </div>
                 <SubjectCards
                   record={f.record}
                   onChange={updateRecord}
                   onNotify={notify}
+                  contextKey={`${f.studentId}:${f.date}:${f.updatedAt}`}
                 />
                 <section className="daily-behaviour">
                   <h2>今日表现</h2>

@@ -1,5 +1,9 @@
 import { aiConfiguration, generateDaily } from "./ai.mjs";
 import { generateSiteWeekly } from "./site-weekly.mjs";
+import {
+  handleTranscribePayload,
+  MAX_TRANSCRIBE_BODY_BYTES,
+} from "./transcribe.mjs";
 import { allowRequest, workerClientIp } from "./rate-limit.mjs";
 const json = (body, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -12,10 +16,15 @@ export async function handleSiteApi(request, env) {
     const config = aiConfiguration(env);
     return json({ configured: !!config });
   }
-  if (["/api/polish", "/api/site-weekly"].includes(url.pathname)) {
+  if (["/api/polish", "/api/site-weekly", "/api/transcribe"].includes(url.pathname)) {
+    const isTranscribe = url.pathname === "/api/transcribe";
     if (!allowRequest(workerClientIp(request.headers)))
       return json(
-        { code: "RATE_LIMITED", error: "操作较频繁，请稍后重试" },
+        {
+          code: "RATE_LIMITED",
+          ...(isTranscribe ? { stored: false } : {}),
+          error: "操作较频繁，请稍后重试",
+        },
         429,
       );
     if (request.method !== "POST")
@@ -36,11 +45,12 @@ export async function handleSiteApi(request, env) {
         .startsWith("application/json")
     )
       return json({ code: "INVALID_INPUT", error: "请求格式不正确" }, 400);
-    if (!aiConfiguration(env))
+    if (!isTranscribe && !aiConfiguration(env))
       return json(
         { code: "AI_NOT_CONFIGURED", error: "AI 未配置，请使用基础模板" },
         503,
       );
+    const maxBytes = isTranscribe ? MAX_TRANSCRIBE_BODY_BYTES : 64 * 1024;
     const reader = request.body?.getReader();
     let size = 0,
       text = "";
@@ -51,10 +61,16 @@ export async function handleSiteApi(request, env) {
           const { value, done } = await reader.read();
           if (done) break;
           size += value.byteLength;
-          if (size > 64 * 1024) {
+          if (size > maxBytes) {
             await reader.cancel();
             return json(
-              { code: "REQUEST_TOO_LARGE", error: "记录过长，请精简后重试" },
+              {
+                code: isTranscribe ? "AUDIO_TOO_LARGE" : "REQUEST_TOO_LARGE",
+                ...(isTranscribe ? { stored: false } : {}),
+                error: isTranscribe
+                  ? "音频体积超过上限，请缩短录音后重试"
+                  : "记录过长，请精简后重试",
+              },
               413,
             );
           }
@@ -70,9 +86,11 @@ export async function handleSiteApi(request, env) {
     } catch {
       return json({ code: "INVALID_INPUT", error: "请求格式不正确" }, 400);
     }
-    const result = url.pathname === "/api/site-weekly"
-      ? await generateSiteWeekly(body, env)
-      : await generateDaily(body, env);
+    const result = isTranscribe
+      ? await handleTranscribePayload(body, env)
+      : url.pathname === "/api/site-weekly"
+        ? await generateSiteWeekly(body, env)
+        : await generateDaily(body, env);
     return json(result.body, result.status);
   }
   if (

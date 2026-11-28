@@ -7,6 +7,8 @@ export interface VoiceMicButtonProps {
   disabled?: boolean;
   compact?: boolean;
   showHint?: boolean;
+  /** Context version key (student + date/lesson + record version) to drop late results. */
+  contextKey?: string;
   onTranscript: (text: string) => void;
   onNotify?: (message: string) => void;
 }
@@ -16,16 +18,29 @@ export function VoiceMicButton({
   disabled,
   compact = false,
   showHint = false,
+  contextKey = "",
   onTranscript,
   onNotify,
 }: VoiceMicButtonProps) {
   const [recording, setRecording] = useState(false);
   const [interim, setInterim] = useState("");
-  const sessionRef = useRef<{ stop: () => void } | null>(null);
+  const sessionRef = useRef<{ stop: () => void; abort: () => void } | null>(null);
+  const latestContextRef = useRef(contextKey);
+  latestContextRef.current = contextKey;
+
+  // Abort any active dictation whenever student / date / lesson / record version changes
+  useEffect(() => {
+    if (sessionRef.current) {
+      sessionRef.current.abort();
+      sessionRef.current = null;
+      setRecording(false);
+      setInterim("");
+    }
+  }, [contextKey]);
 
   useEffect(
     () => () => {
-      sessionRef.current?.stop();
+      sessionRef.current?.abort();
       sessionRef.current = null;
     },
     [],
@@ -40,10 +55,17 @@ export function VoiceMicButton({
       setInterim("");
       return;
     }
+    const capturedKey = latestContextRef.current;
     const session = startVoiceRecognition({
+      contextKey: capturedKey,
+      getCurrentContextKey: () => latestContextRef.current,
       onInterim: (text) => setInterim(text),
       onFinal: (text) => {
         onTranscript(text);
+        setInterim("");
+      },
+      onStaleDrop: () => {
+        setRecording(false);
         setInterim("");
       },
       onError: (msg) => {
@@ -77,7 +99,7 @@ export function VoiceMicButton({
             ? interim
               ? `听写中：${interim}`
               : "正在听写，说完自动填入…"
-            : "语音转文字 · 可接 ASR API"}
+            : "语音听写 · 切人自动丢弃迟到结果"}
         </span>
       )}
       <button
@@ -85,7 +107,7 @@ export function VoiceMicButton({
         className={`voice-mic-btn ${compact ? "is-compact" : ""} ${recording ? "is-recording" : ""}`}
         aria-label={recording ? `停止${label}` : label}
         aria-pressed={recording}
-        title={recording ? "点击停止录音" : `${label}（可后续接 ASR API 提升准确度）`}
+        title={recording ? "点击停止录音" : label}
         disabled={disabled}
         onClick={toggle}
       >

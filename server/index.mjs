@@ -2,6 +2,10 @@ import { installInternal } from "./internal.mjs";
 import { installWeekly } from "./weekly.mjs";
 import { generateDaily, aiConfiguration } from "./ai.mjs";
 import { generateSiteWeekly } from "./site-weekly.mjs";
+import {
+  handleTranscribePayload,
+  MAX_TRANSCRIBE_BODY_BYTES,
+} from "./transcribe.mjs";
 import { allowRequest, clientIp } from "./rate-limit.mjs";
 import express from "express";
 import { timingSafeEqual } from "node:crypto";
@@ -35,7 +39,10 @@ function localSessionAuthorized(req, token) {
 export function createApp(options = {}) {
   const app = express();
   app.disable("x-powered-by");
-  app.use(express.json({ limit: "64kb" }));
+  app.use((req, res, next) => {
+    if (req.path === "/api/transcribe") return next();
+    return express.json({ limit: "64kb" })(req, res, next);
+  });
   app.use((req, res, next) => {
     if (
       req.method === "GET" &&
@@ -121,11 +128,59 @@ export function createApp(options = {}) {
     const result = await generateSiteWeekly(req.body, process.env);
     return res.status(result.status).json(result.body);
   });
+  app.post(
+    "/api/transcribe",
+    express.json({ limit: MAX_TRANSCRIBE_BODY_BYTES }),
+    async (req, res) => {
+      res.set("Cache-Control", "no-store");
+      if (
+        !allowRequest(
+          clientIp(req.headers, {
+            trustForwarded: process.env.TRUST_PROXY === "true",
+            socketAddress: req.socket?.remoteAddress || "",
+          }),
+        )
+      )
+        return res.status(429).json({
+          code: "RATE_LIMITED",
+          stored: false,
+          error: "操作较频繁，请稍后重试",
+        });
+      const token = process.env.AI_ACCESS_TOKEN;
+      if (!token)
+        return res.status(503).json({
+          code: "ASR_NOT_CONFIGURED",
+          stored: false,
+          error: "语音转写鉴权未配置，音频未保存",
+        });
+      const supplied = Buffer.from(req.get("Authorization") || "");
+      const expected = Buffer.from(`Bearer ${token}`);
+      if (
+        !(supplied.length === 0 && localSessionAuthorized(req, token)) &&
+        (supplied.length !== expected.length ||
+          !timingSafeEqual(supplied, expected))
+      )
+        return res.status(401).json({
+          code: "UNAUTHORIZED",
+          stored: false,
+          error: "服务访问口令不正确",
+        });
+      const result = await handleTranscribePayload(req.body, process.env);
+      return res.status(result.status).json(result.body);
+    },
+  );
   app.use("/api", (_req, res) => res.status(404).json({ error: "接口不存在" }));
   app.use(express.static("dist"));
-  app.use((err, _req, res, _next) =>
-    res.status(400).json({ error: "请求无法处理" }),
-  );
+  app.use((err, _req, res, _next) => {
+    if (err?.type === "entity.too.large" || err?.status === 413) {
+      return res.status(413).json({
+        code: "REQUEST_TOO_LARGE",
+        stored: false,
+        error: "请求体积超过上限",
+      });
+    }
+    return res.status(400).json({ error: "请求无法处理" });
+  });
   return app;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)

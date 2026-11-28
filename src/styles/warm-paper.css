@@ -1587,6 +1587,161 @@
   font-size: 12.5px !important;
 }
 
+/* Stage 3: Click-to-jump subject row affordance & Note Split confirmation card */
+.subject-matrix-tile {
+  cursor: pointer;
+}
+
+.matrix-jump-chevron {
+  color: var(--secondary);
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.subject-matrix-tile.is-focused .matrix-jump-chevron {
+  color: var(--blue);
+  opacity: 1;
+}
+
+.note-split-trigger-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.note-split-btn {
+  font-size: 12.5px !important;
+  padding: 5px 12px !important;
+  min-height: 32px !important;
+}
+
+.note-split-panel {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--blue) 26%, var(--line));
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.note-split-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.note-split-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.note-split-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  cursor: pointer;
+}
+
+.note-split-item.is-checked {
+  border-color: color-mix(in srgb, var(--blue) 38%, var(--line));
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
+}
+
+.note-split-item input[type="checkbox"] {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+  flex-shrink: 0;
+}
+
+.note-split-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.note-split-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.split-subject-tag {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 12%, var(--surface));
+}
+
+.split-field-tag {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #157a45;
+  background: #e6f6ec;
+}
+
+[data-theme="dark"] .split-field-tag {
+  color: #6ce0a2;
+  background: #183626;
+}
+
+.split-raw-clause {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.note-split-empty {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.note-split-ambiguous {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fef4e2;
+  color: #8a4f0c;
+  font-size: 12px;
+}
+
+[data-theme="dark"] .note-split-ambiguous {
+  background: #362b1c;
+  color: #f6cd8c;
+}
+
+.note-split-ambiguous ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.note-split-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+
 
 
 

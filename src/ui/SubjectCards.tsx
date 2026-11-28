@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { subjects, noteGroups } from "../feedback-options";
 import { homeworkStatuses, type HomeworkStatus } from "../subject-record";
 import type { Observation } from "../domain";
@@ -58,13 +59,25 @@ export function SubjectCards({
   record,
   onChange,
   onNotify,
+  contextKey,
 }: {
   record: Observation;
   onChange: (r: Observation) => void;
   onNotify?: (message: string) => void;
+  contextKey?: string;
 }) {
   const [focused, setFocused] = useState<SubjectId>("chinese");
   const [expanded, setExpanded] = useState<string[]>([]);
+
+  const jumpToSubject = (id: SubjectId) => {
+    setFocused(id);
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame(() => {
+        const el = document.getElementById("subject-" + id);
+        el?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      });
+    }
+  };
 
   const updateSubject = (
     id: SubjectId,
@@ -99,18 +112,23 @@ export function SubjectCards({
             <div
               key={s.id}
               className={`subject-matrix-tile subject-theme-${s.id} ${isFocused ? "is-focused" : ""}`}
+              onClick={() => jumpToSubject(s.id)}
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={isFocused}
                 className="matrix-tile-head"
-                onClick={() => setFocused(s.id)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  jumpToSubject(s.id);
+                }}
               >
                 <span className="matrix-badge" aria-hidden="true">
                   {subjectBadgeChar[s.id]}
                 </span>
                 <span className="matrix-name">{s.name}</span>
+                <ChevronRight size={14} className="matrix-jump-chevron" aria-hidden="true" />
                 {check?.homeworkStatus && (
                   <span className="matrix-status-dot">
                     · {matrixShortLabels[check.homeworkStatus]}
@@ -128,8 +146,9 @@ export function SubjectCards({
                       aria-label={`${s.name}${v}`}
                       aria-pressed={active}
                       className={`matrix-pill status-tone-${v === "已完成" ? "done" : v === "基本完成" ? "partial" : "todo"} ${active ? "chosen" : ""}`}
-                      onClick={() => {
-                        setFocused(s.id);
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        jumpToSubject(s.id);
                         updateSubject(s.id, "homeworkStatus", active ? "" : v);
                       }}
                     >
@@ -276,6 +295,7 @@ export function SubjectCards({
                   <VoiceMicButton
                     compact
                     showHint
+                    contextKey={contextKey}
                     label={`语音输入${s.name}记录`}
                     onTranscript={(spoken) =>
                       updateSubject(
