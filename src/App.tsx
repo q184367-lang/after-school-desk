@@ -315,6 +315,60 @@ export default function App() {
                 </button>
               </nav>
             )}
+            {deskMode === "afterSchool" && page === "editor" && (() => {
+              const activeStudents = data.students.filter((s) => s.active);
+              const sentTotal = activeStudents.filter(
+                (s) => data.feedbacks[key(s.id, date)]?.status === "已发送",
+              ).length;
+              const pct = activeStudents.length
+                ? Math.round((sentTotal / activeStudents.length) * 100)
+                : 0;
+              return (
+                <div className="sidebar-queue-box" aria-label="学生快捷队列">
+                  <div className="sidebar-progress-head">
+                    <span>今日进度</span>
+                    <strong>
+                      已发 {sentTotal}/{activeStudents.length}
+                    </strong>
+                  </div>
+                  <div className="sidebar-progress-track">
+                    <div
+                      className="sidebar-progress-fill"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <div className="sidebar-queue-list">
+                    {activeStudents.map((s) => {
+                      const st =
+                        data.feedbacks[key(s.id, date)]?.status || "未记录";
+                      const isCurrent = selection?.id === s.id;
+                      const dotClass =
+                        st === "已发送"
+                          ? "is-sent"
+                          : isCurrent
+                            ? "is-current"
+                            : st === "待发送"
+                              ? "is-ready"
+                              : "is-idle";
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          className={`sidebar-queue-item ${isCurrent ? "is-current" : ""}`}
+                          onClick={() => open(s.id, date, "record")}
+                        >
+                          <span className="queue-avatar">{s.name.slice(-1)}</span>
+                          <span className="queue-name">{s.name}</span>
+                          <span className={`queue-state ${dotClass}`}>
+                            {isCurrent ? "当前" : st === "未记录" ? "待记录" : st}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
             <p>
               本机工作空间
               <br />

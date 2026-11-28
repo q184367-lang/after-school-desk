@@ -1,3 +1,5 @@
+import { appendVoiceTranscript } from "../voice-input";
+import { VoiceMicButton } from "./VoiceMicButton";
 import { RefineBar } from "./RefineBar";
 import { DesktopPreviewCard } from "./DesktopPreviewCard";
 import { forwardToWeChat } from "../wechat-share";
@@ -675,22 +677,41 @@ export function Editor({
               <section className="surface record-form">
                 <div className="observation-input quick-voice-card">
                   <div className="quick-voice-head">
-                    <label htmlFor="event">
-                      <span aria-hidden="true">🎙️ </span>一句话速记 / 今日具体观察
-                    </label>
-                    <small className="muted">支持语音输入大白话，不填下面三科也能直接生成</small>
+                    <div>
+                      <label htmlFor="event">
+                        <span aria-hidden="true">🎙️ </span>一句话语音速记
+                      </label>
+                      <small className="muted">
+                        说出今天的整体表现，也可直接补充下方分科情况
+                      </small>
+                    </div>
+                    <VoiceMicButton
+                      label="一句话语音速记"
+                      disabled={locked || busy || readOnly}
+                      onTranscript={(spoken) =>
+                        updateRecord({
+                          ...f.record,
+                          event: appendVoiceTranscript(f.record.event, spoken),
+                        })
+                      }
+                      onNotify={notify}
+                    />
                   </div>
                   <textarea
                     id="event"
                     aria-label="具体事件"
-                    placeholder="直接说或写今天发生的一两件事，例如：今天主动帮同桌捡还铅笔，数学第3题漏看条件提醒后已订正……"
+                    placeholder="直接点右侧录音或输入，例如：今天主动帮同桌捡还铅笔，数学第3题漏看条件提醒后已订正……"
                     value={f.record.event}
                     onChange={(e) =>
                       updateRecord({ ...f.record, event: e.target.value })
                     }
                   />
                 </div>
-                <SubjectCards record={f.record} onChange={updateRecord} />
+                <SubjectCards
+                  record={f.record}
+                  onChange={updateRecord}
+                  onNotify={notify}
+                />
                 <section className="daily-behaviour">
                   <h2>今日表现</h2>
                   <label className="value-row">
@@ -842,13 +863,24 @@ export function Editor({
                   {note}
                 </p>
               ))}
-              <textarea
-                className="feedback-text"
-                aria-label="反馈文案"
-                value={f.text}
-                placeholder="还没有草稿，可返回记录页生成，或直接填写文案。"
-                onChange={(e) => editText(e.target.value)}
-              />
+              <div className="wechat-preview-frame review-wechat-frame">
+                <div className="wechat-frame-header">
+                  <MessageCircle size={13} />
+                  <span>微信消息预览</span>
+                  {f.copiedAt && !locked && (
+                    <span className="wechat-copied-tag">已复制 · 待确认发送</span>
+                  )}
+                </div>
+                <div className="wechat-bubble">
+                  <textarea
+                    className="feedback-text"
+                    aria-label="反馈文案"
+                    value={f.text}
+                    placeholder="还没有草稿，可返回记录页生成，或直接填写文案。"
+                    onChange={(e) => editText(e.target.value)}
+                  />
+                </div>
+              </div>
               <button
                 type="button"
                 className="wechat-share-btn wide review-wechat-btn"

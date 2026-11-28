@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Copy, MessageCircle, Pencil, Sparkles } from "lucide-react";
+import { Copy, MessageCircle, Sparkles } from "lucide-react";
 import type { Feedback, Student } from "../domain";
 import { RefineBar } from "./RefineBar";
 
@@ -42,50 +42,65 @@ export function DesktopPreviewCard({
 
   return (
     <aside className="desktop-draft-preview surface">
-      <div className="preview-heading">
-        <h2>反馈预览</h2>
-        {f.draftSource && (
-          <span className="draft-source-pill">
-            {f.draftSource === "ai" ? "AI 生成" : "本地模板"}
-          </span>
+      <div className="preview-topbar">
+        <div className="preview-heading">
+          <h2>反馈预览</h2>
+          {f.draftSource && (
+            <span className="draft-source-pill">
+              {f.draftSource === "ai" ? "AI 生成" : "本地模板"}
+            </span>
+          )}
+        </div>
+        {f.text && !locked && (
+          <label className="inline-edit-toggle">
+            <input
+              type="checkbox"
+              disabled={busy || readOnly}
+              checked={inlineEditing}
+              onChange={(e) => setInlineEditing(e.target.checked)}
+            />
+            <span>就地微调</span>
+          </label>
         )}
       </div>
-      <p className="muted">
-        {stale
-          ? "记录已更新，当前文案需重新生成或修改。"
-          : f.copiedAt && !locked
-            ? "已复制 · 尚未确认发送"
-            : "生成后核对，实际发送后手动标记。"}
-      </p>
 
-      {inlineEditing && f.text && !locked ? (
-        <textarea
-          className="desktop-preview-textarea"
-          aria-label="桌面预览微调"
-          disabled={busy || readOnly}
-          value={f.text}
-          onChange={(e) => onEditText(e.target.value)}
-        />
-      ) : (
-        <p className={`desktop-preview-text ${!f.text ? "is-empty" : ""}`}>
-          {f.text || "填写左侧记录后点击 AI 生成反馈。"}
+      {stale && (
+        <p className="preview-stale-note" role="status">
+          记录已更新，当前文案需重新生成或微调后再复制发送。
         </p>
       )}
+
+      <div className="wechat-preview-frame">
+        <div className="wechat-frame-header">
+          <MessageCircle size={13} />
+          <span>微信消息预览</span>
+          {f.copiedAt && !locked && (
+            <span className="wechat-copied-tag">已复制 · 待确认发送</span>
+          )}
+        </div>
+        <div className="wechat-bubble">
+          {inlineEditing && f.text && !locked ? (
+            <textarea
+              className="desktop-preview-textarea"
+              aria-label="桌面预览微调"
+              disabled={busy || readOnly}
+              value={f.text}
+              onChange={(e) => onEditText(e.target.value)}
+            />
+          ) : (
+            <p className={`desktop-preview-text ${!f.text ? "is-empty" : ""}`}>
+              {f.text || "填写左侧记录后点击 AI 生成反馈，这里会以微信气泡样式实时预览。"}
+            </p>
+          )}
+        </div>
+      </div>
 
       {f.text && (
         <div className="desktop-preview-actions">
           {!locked && (
             <>
               <div className="desktop-preview-tools">
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={busy || readOnly}
-                  onClick={() => setInlineEditing((v) => !v)}
-                >
-                  <Pencil size={14} />
-                  {inlineEditing ? "完成微调" : "就地微调"}
-                </button>
+                <span className="muted">✨ 一句话精修</span>
                 <button
                   type="button"
                   className="text-button ai-polish-action"
@@ -106,14 +121,6 @@ export function DesktopPreviewCard({
 
           <div className="desktop-preview-copy-row">
             <button
-              className="secondary wide"
-              disabled={!f.text.trim() || stale || busy}
-              onClick={onCopy}
-            >
-              <Copy size={16} />
-              {f.copiedAt ? "再次复制" : "复制反馈"}
-            </button>
-            <button
               className="wechat-share-btn wide"
               disabled={!f.text.trim() || stale || busy}
               onClick={onShareWeChat}
@@ -121,11 +128,19 @@ export function DesktopPreviewCard({
               <MessageCircle size={16} />
               转发到微信
             </button>
+            <button
+              className="secondary wide"
+              disabled={!f.text.trim() || stale || busy}
+              onClick={onCopy}
+            >
+              <Copy size={16} />
+              {f.copiedAt ? "再次复制" : "复制反馈"}
+            </button>
           </div>
 
           {!locked ? (
             <button
-              className="primary wide"
+              className="primary wide cockpit-mark-btn"
               disabled={!f.text.trim() || stale || busy || readOnly}
               onClick={onMarkAndNext}
             >
@@ -133,7 +148,7 @@ export function DesktopPreviewCard({
             </button>
           ) : (
             <button
-              className="primary wide"
+              className="primary wide cockpit-mark-btn"
               disabled={!canMoveNext}
               onClick={onMoveNext}
             >
