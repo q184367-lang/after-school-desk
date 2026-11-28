@@ -602,7 +602,7 @@ export function Students() {
   );
 }
 export function SettingsPage() {
-  const { data, save, exportData, notify } = useWorkbench(),
+  const { data, save, exportData, notify, aiOnline, aiProviderLabel, openAiConfig } = useWorkbench(),
     [showAi, setShowAi] = useState(false),
     [aiStatus, setAiStatus] = useState("正在检查配置…");
   useEffect(() => {
@@ -709,10 +709,22 @@ export function SettingsPage() {
       <section className="surface settings-list">
         <div className="setting-static">
           <span>服务状态</span>
-          <span className="muted">{aiStatus}</span>
+          <span className="muted">
+            {aiOnline && aiProviderLabel && aiProviderLabel !== "AI 在线" && aiProviderLabel !== "AI 未连"
+              ? `已连接 · ${aiProviderLabel}`
+              : aiStatus}
+          </span>
         </div>
+        <button
+          type="button"
+          className="setting-static"
+          onClick={() => openAiConfig?.()}
+        >
+          <span>选择服务商与配置 API Key</span>
+          <ChevronRight size={17} />
+        </button>
         <p className="setting-help">
-          支持千问 / DeepSeek / Kimi（OpenAI 协议兼容），由后端 .env 统一配置；未连接时仍可使用本地模板与手动编辑。
+          支持 DeepSeek / 通义千问 / Kimi / 智谱 GLM / Claude / Gemini 等多服务商，点击上方即可选择服务商并填入 API Key 测试连接；未连接时仍可使用本地模板与手动编辑。
         </p>
         <button className="setting-static" onClick={() => setShowAi(!showAi)}>
           <span>配置说明</span>

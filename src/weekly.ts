@@ -1,4 +1,4 @@
-import { effectiveObservation, homeworkStatuses, subjectStatusText } from "./subject-record";
+import { effectiveObservation, homeworkStatuses, subjectStatusText } from "./subject-record.ts";
 import type { Data, Feedback, Observation, Style } from "./domain.ts";
 import { validDate } from "./growth.ts";
 export interface WeeklySource {

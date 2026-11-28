@@ -27,6 +27,8 @@ export interface Workbench {
   exportData: () => void;
   readOnly: boolean;
   aiOnline?: boolean | null;
+  aiProviderLabel?: string;
+  openAiConfig?: () => void;
 }
 export const WorkbenchContext = createContext<Workbench | null>(null);
 export function useWorkbench() {

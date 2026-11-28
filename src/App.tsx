@@ -1,5 +1,12 @@
 import { TutoringApp } from "./tutoring/TutoringApp";
 import { ThemeControl, useTheme } from "./ui/ThemeControl";
+import { AiConnectButton, AiConnectModal } from "./ui/AiConnectModal";
+import {
+  isCustomAiConfigured,
+  isCustomAiVerified,
+  readCustomAiConfig,
+  type CustomAiConfig,
+} from "./ai-providers";
 import { confirmLeave } from "./leave-guard";
 import { rememberAngle } from "./voice-style";
 import { GrowthProvider } from "./ui/GrowthContext";
@@ -79,7 +86,28 @@ export default function App() {
     } | null>(null),
     [toast, setToast] = useState(""),
     [lastSent, setLastSent] = useState<Feedback | null>(null),
-    [aiOnline, setAiOnline] = useState<boolean | null>(null);
+    [serverAiOnline, setServerAiOnline] = useState<boolean | null>(null),
+    [customAiConfig, setCustomAiConfig] = useState<CustomAiConfig | null>(() =>
+      readCustomAiConfig(),
+    ),
+    [aiModalOpen, setAiModalOpen] = useState(false);
+  const customAiVerified = isCustomAiVerified(customAiConfig);
+  const customAiConfigured = isCustomAiConfigured(customAiConfig);
+  const aiConnectedGreen = customAiVerified || serverAiOnline === true;
+  const aiPendingVerify = !aiConnectedGreen && customAiConfigured;
+  const aiOnline: boolean | null =
+    customAiVerified || customAiConfigured || serverAiOnline === true
+      ? true
+      : serverAiOnline === false
+        ? false
+        : null;
+  const aiProviderLabel = customAiVerified
+    ? customAiConfig?.providerLabel || "AI 已连"
+    : serverAiOnline === true
+      ? "AI 在线"
+      : customAiConfigured
+        ? "待测试"
+        : "AI 未连";
   const latest = useRef(data),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     snapshot = useRef(startup.raw),
@@ -92,13 +120,13 @@ export default function App() {
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => {
         if (body && typeof body.configured === "boolean") {
-          setAiOnline(body.configured);
+          setServerAiOnline(body.configured);
         } else {
-          setAiOnline(false);
+          setServerAiOnline(false);
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setAiOnline(false);
+        if (!controller.signal.aborted) setServerAiOnline(false);
       });
     return () => controller.abort();
   }, []);
@@ -256,6 +284,8 @@ export default function App() {
         exportData,
         readOnly: readonly,
         aiOnline,
+        aiProviderLabel,
+        openAiConfig: () => setAiModalOpen(true),
       }}
     >
       <GrowthProvider>
@@ -283,7 +313,7 @@ export default function App() {
                 className={deskMode === "tutoring" ? "active" : ""}
                 onClick={() => setDeskMode("tutoring")}
               >
-                家教 Demo
+                家教
               </button>
             </div>
             {deskMode === "afterSchool" && page !== "editor" && (() => {
@@ -434,69 +464,57 @@ export default function App() {
           </aside>
           <div className="workspace">
             <header className="topbar">
-              {deskMode === "tutoring" ? (
-                <span className="top-title">家教工作台</span>
-              ) : page === "editor" ? (
-                <button className="back-link" onClick={() => navigate("today")}>
-                  <ChevronLeft size={23} />
-                  今日工作台
-                </button>
-              ) : page === "students" || page === "settings" ? (
-                <button className="back-link" onClick={back}>
-                  <ChevronLeft size={23} />
-                  更多
-                </button>
-              ) : (
-                <span className="top-title">晚托工作台</span>
-              )}
+              <div className="topbar-left">
+                {deskMode === "afterSchool" &&
+                (page === "editor" || page === "students" || page === "settings") ? (
+                  <button
+                    className="back-link"
+                    onClick={() => (page === "editor" ? navigate("today") : back())}
+                  >
+                    <ChevronLeft size={21} />
+                    <span>{page === "editor" ? "今日工作台" : "更多"}</span>
+                  </button>
+                ) : (
+                  <>
+                    <span className="top-title">
+                      {deskMode === "tutoring" ? "家教工作台" : "晚托工作台"}
+                    </span>
+                    <div
+                      className="mode-switch topbar-mode-switch"
+                      role="tablist"
+                      aria-label="切换模式"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={deskMode === "afterSchool"}
+                        className={deskMode === "afterSchool" ? "active" : ""}
+                        onClick={() => setDeskMode("afterSchool")}
+                      >
+                        晚托
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={deskMode === "tutoring"}
+                        className={deskMode === "tutoring" ? "active" : ""}
+                        onClick={() => setDeskMode("tutoring")}
+                      >
+                        家教
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
               <div className="header-tools">
-                <button
-                  type="button"
-                  className={`ai-status-pill ${aiOnline ? "is-online" : ""}`}
-                  title={
-                    aiOnline
-                      ? "AI 服务已配置在线"
-                      : "当前未连 AI 后端，使用本地模板（点击查看说明）"
-                  }
-                  onClick={() => {
-                    if (deskMode === "afterSchool") {
-                      navigate("settings");
-                    } else {
-                      notify(
-                        aiOnline
-                          ? "AI 服务在线（配置在服务端环境变量）"
-                          : "当前为本地模板模式，配置服务端 .env 后自动启用真实 AI",
-                      );
-                    }
-                  }}
-                >
-                  <span className="ai-dot" aria-hidden="true" />
-                  <span className="ai-status-text">
-                    {aiOnline ? "AI 在线" : "AI 未连"}
-                  </span>
-                </button>
-                <div className="mode-switch topbar-mode-switch" role="tablist" aria-label="切换模式">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={deskMode === "afterSchool"}
-                    className={deskMode === "afterSchool" ? "active" : ""}
-                    onClick={() => setDeskMode("afterSchool")}
-                  >
-                    晚托
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={deskMode === "tutoring"}
-                    className={deskMode === "tutoring" ? "active" : ""}
-                    onClick={() => setDeskMode("tutoring")}
-                  >
-                    家教
-                  </button>
-                </div>
-                <ThemeControl compact />
                 {deskMode === "afterSchool" && <DatePicker />}
+                <AiConnectButton
+                  connected={aiConnectedGreen}
+                  pending={aiPendingVerify}
+                  label={aiProviderLabel}
+                  onClick={() => setAiModalOpen(true)}
+                />
+                <ThemeControl compact />
               </div>
             </header>
             {error && (
@@ -585,6 +603,14 @@ export default function App() {
             )}
           </div>
           <ConfirmHost />
+          <AiConnectModal
+            open={aiModalOpen}
+            serverConfigured={serverAiOnline === true}
+            config={customAiConfig}
+            onClose={() => setAiModalOpen(false)}
+            onChange={(next) => setCustomAiConfig(next)}
+            notify={notify}
+          />
           {toast && (
             <div className="toast" role="status">
               <Check size={17} />

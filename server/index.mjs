@@ -1,6 +1,7 @@
 import { installInternal } from "./internal.mjs";
 import { installWeekly } from "./weekly.mjs";
 import { generateDaily, aiConfiguration } from "./ai.mjs";
+import { testCustomProvider, callCustomDaily } from "./custom-ai.mjs";
 import { generateSiteWeekly } from "./site-weekly.mjs";
 import {
   handleTranscribePayload,
@@ -68,6 +69,38 @@ export function createApp(options = {}) {
     res.json({
       configured: !!config && !!process.env.AI_ACCESS_TOKEN,
     });
+  });
+  app.post("/api/ai/custom-test", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (
+      !allowRequest(
+        clientIp(req.headers, {
+          trustForwarded: process.env.TRUST_PROXY === "true",
+          socketAddress: req.socket?.remoteAddress || "",
+        }),
+      )
+    )
+      return res
+        .status(429)
+        .json({ ok: false, error: "操作较频繁，请稍后重试" });
+    const result = await testCustomProvider(req.body);
+    return res.status(result.status).json(result.body);
+  });
+  app.post("/api/ai/custom-daily", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (
+      !allowRequest(
+        clientIp(req.headers, {
+          trustForwarded: process.env.TRUST_PROXY === "true",
+          socketAddress: req.socket?.remoteAddress || "",
+        }),
+      )
+    )
+      return res
+        .status(429)
+        .json({ code: "RATE_LIMITED", error: "操作较频繁，请稍后重试" });
+    const result = await callCustomDaily(req.body);
+    return res.status(result.status).json(result.body);
   });
   app.post("/api/polish", async (req, res) => {
     res.set("Cache-Control", "no-store");

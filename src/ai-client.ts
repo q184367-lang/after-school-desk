@@ -1,5 +1,10 @@
 import { CLIENT_AI_TIMEOUT_MS } from "./ai-budget";
 import { checkSiteSession } from "./site-session";
+import {
+  isCustomAiConfigured,
+  readCustomAiConfig,
+  requestCustomDailyAI,
+} from "./ai-providers";
 export { CLIENT_AI_TIMEOUT_MS };
 export const AI_CONFIG_PROBLEM = "AI 配置有问题，请联系维护人员。";
 const messages: Record<string, string> = {
@@ -23,6 +28,25 @@ export async function requestDailyAI(
   reviewNote?: string;
   angleId?: string;
 }> {
+  const sanitizedBody = (() => {
+    const input = body as { feedback?: import("./domain").Feedback };
+    if (!input?.feedback) return body;
+    const f = input.feedback;
+    return {
+      ...input,
+      feedback: {
+        studentId: f.studentId,
+        date: f.date,
+        record: f.record,
+        text: f.text,
+        generationCount: f.generationCount,
+      },
+    };
+  })();
+  const customConfig = !token ? readCustomAiConfig() : null;
+  if (customConfig && isCustomAiConfigured(customConfig)) {
+    return requestCustomDailyAI(customConfig, sanitizedBody, signal);
+  }
   let response: Response;
   try {
     response = await fetch("/api/polish", {
@@ -32,12 +56,7 @@ export async function requestDailyAI(
         "Content-Type": "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify((() => {
-        const input = body as {feedback?: import("./domain").Feedback};
-        if (!input?.feedback) return body;
-        const f=input.feedback;
-        return {...input,feedback:{studentId:f.studentId,date:f.date,record:f.record,text:f.text,generationCount:f.generationCount}};
-      })()),
+      body: JSON.stringify(sanitizedBody),
       signal,
     });
   } catch (error) {
