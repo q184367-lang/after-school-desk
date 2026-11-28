@@ -1,16 +1,30 @@
 import { test, expect, type Page } from "@playwright/test";
 import { initial, blank, key, today } from "../src/domain";
-async function nav(page: Page, section: "今日" | "待发" | "历史" | "更多") {
+async function nav(
+  page: Page,
+  section: "今日" | "待发" | "历史" | "更多" | "学生管理" | "设置",
+) {
   if ((page.viewportSize()?.width || 0) > 800) {
-    const labels = {
+    const labels: Record<string, string> = {
       今日: "今日工作台",
       待发: "待发送",
       历史: "历史记录",
-      更多: "更多",
+      更多: "设置",
+      学生管理: "学生管理",
+      设置: "设置",
     };
     await page
       .locator(".desktop-sidebar")
       .getByRole("button", { name: labels[section], exact: true })
+      .click();
+  } else if (section === "学生管理" || section === "设置") {
+    await page
+      .getByRole("navigation", { name: "主导航" })
+      .getByRole("button", { name: "更多", exact: true })
+      .click();
+    await page
+      .locator("main")
+      .getByRole("button", { name: section, exact: true })
       .click();
   } else
     await page
@@ -252,11 +266,7 @@ test("历史补发日期准确，历史和待发可找到跨日期记录", async
 });
 test("学生管理、停用、偏好与数据导出可用", async ({ page }) => {
   await page.goto("/");
-  await nav(page, "更多");
-  await page
-    .locator("main")
-    .getByRole("button", { name: "学生管理", exact: true })
-    .click();
+  await nav(page, "学生管理");
   await page.getByRole("button", { name: "添加学生", exact: true }).click();
   await page.getByLabel("学生姓名").fill("虚拟测试同学");
   await page.getByRole("button", { name: "保存学生", exact: true }).click();
@@ -270,11 +280,7 @@ test("学生管理、停用、偏好与数据导出可用", async ({ page }) => 
   await expect(
     page.getByRole("button", { name: "虚拟测试同学 三年级" }),
   ).toBeVisible();
-  await nav(page, "更多");
-  await page
-    .locator("main")
-    .getByRole("button", { name: "设置", exact: true })
-    .click();
+  await nav(page, "设置");
   await page.getByLabel("默认篇幅").selectOption("详细");
   await page.getByLabel("默认语气").selectOption("温和鼓励");
   await page.getByLabel("少量表情").check();
@@ -284,11 +290,7 @@ test("学生管理、停用、偏好与数据导出可用", async ({ page }) => 
     .click();
   expect((await downloaded).suggestedFilename()).toContain(".json");
   await page.reload();
-  await nav(page, "更多");
-  await page
-    .locator("main")
-    .getByRole("button", { name: "设置", exact: true })
-    .click();
+  await nav(page, "设置");
   await expect(page.getByLabel("默认篇幅")).toHaveValue("详细");
   await expect(page.getByLabel("默认语气")).toHaveValue("温和鼓励");
 });

@@ -47,17 +47,21 @@ test("小辅备份先匹配和备份再导入，刷新保留记录", async ({ pa
   );
   await page.goto("/");
   const mobile = (page.viewportSize()?.width || 0) < 800;
-  await (
-    mobile
-      ? page.getByRole("navigation", { name: "主导航" })
-      : page.locator(".desktop-sidebar")
-  )
-    .getByRole("button", { name: "更多", exact: true })
-    .click();
-  await page
-    .locator("main")
-    .getByRole("button", { name: "设置", exact: true })
-    .click();
+  if (mobile) {
+    await page
+      .getByRole("navigation", { name: "主导航" })
+      .getByRole("button", { name: "更多", exact: true })
+      .click();
+    await page
+      .locator("main")
+      .getByRole("button", { name: "设置", exact: true })
+      .click();
+  } else {
+    await page
+      .locator(".desktop-sidebar")
+      .getByRole("button", { name: "设置", exact: true })
+      .click();
+  }
   await expect(page.getByText("已配置千问 · 调用时检测可用性")).toBeVisible();
   const backup = {
     format: "xiaofu-ai-backup",

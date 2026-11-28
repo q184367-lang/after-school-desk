@@ -7,11 +7,13 @@ import { GrowthPage, WeeklyPage } from "./ui/GrowthPages";
 import { useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
+  FileText,
   Send,
   History,
   Grid2X2,
   Leaf,
   ChevronLeft,
+  TrendingUp,
   Users,
   Settings,
   Check,
@@ -283,48 +285,82 @@ export default function App() {
                 家教 Demo
               </button>
             </div>
-            {deskMode === "afterSchool" && (
-              <nav>
-                {links.map((n) => (
-                  <button
-                    className={page === n.id ? "active" : ""}
-                    onClick={() => navigate(n.id)}
-                    key={n.id}
-                  >
-                    <n.icon size={19} />
-                    {n.label === "今日"
-                      ? "今日工作台"
-                      : n.label === "待发"
-                        ? "待发送"
-                        : n.label === "历史"
-                          ? "历史记录"
-                          : "更多"}
-                  </button>
-                ))}
-                <button
-                  className={page === "growth" ? "active" : ""}
-                  onClick={() => navigate("growth")}
-                >
-                  <Users size={19} />
-                  学生成长记录
-                </button>
-                <button
-                  className={page === "weekly" ? "active" : ""}
-                  onClick={() => navigate("weekly")}
-                >
-                  <CalendarDays size={19} />
-                  每周反馈
-                </button>
-                <button onClick={() => navigate("students")}>
-                  <Users size={19} />
-                  学生管理
-                </button>
-                <button onClick={() => navigate("settings")}>
-                  <Settings size={19} />
-                  设置
-                </button>
-              </nav>
-            )}
+            {deskMode === "afterSchool" && page !== "editor" && (() => {
+              const pendingTotal = Object.values(data.feedbacks).filter(
+                (item) =>
+                  (item.status === "待发送" || item.status === "待审核") &&
+                  !!item.text.trim(),
+              ).length;
+              return (
+                <nav className="sidebar-nav-grouped" aria-label="桌面端导航">
+                  <div className="sidebar-nav-group">
+                    <span className="sidebar-group-label">每日反馈</span>
+                    <button
+                      className={page === "today" ? "active" : ""}
+                      onClick={() => navigate("today")}
+                    >
+                      <CalendarDays size={18} />
+                      <span>今日工作台</span>
+                    </button>
+                    <button
+                      className={page === "pending" ? "active" : ""}
+                      onClick={() => navigate("pending")}
+                    >
+                      <Send size={18} />
+                      <span>待发送</span>
+                      {pendingTotal > 0 && (
+                        <span className="sidebar-count-badge" aria-hidden="true">
+                          {pendingTotal}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      className={page === "history" ? "active" : ""}
+                      onClick={() => navigate("history")}
+                    >
+                      <History size={18} />
+                      <span>历史记录</span>
+                    </button>
+                  </div>
+
+                  <div className="sidebar-nav-group">
+                    <span className="sidebar-group-label">周期与成长</span>
+                    <button
+                      className={page === "growth" ? "active" : ""}
+                      onClick={() => navigate("growth")}
+                    >
+                      <TrendingUp size={18} />
+                      <span>学生成长记录</span>
+                    </button>
+                    <button
+                      className={page === "weekly" ? "active" : ""}
+                      onClick={() => navigate("weekly")}
+                    >
+                      <FileText size={18} />
+                      <span>每周反馈</span>
+                    </button>
+                  </div>
+
+                  <div className="sidebar-nav-group sidebar-nav-manage">
+                    <span className="sidebar-group-label">管理</span>
+                    <button
+                      className={page === "students" ? "active" : ""}
+                      onClick={() => navigate("students")}
+                    >
+                      <Users size={18} />
+                      <span>学生管理</span>
+                    </button>
+                    <button
+                      className={page === "settings" ? "active" : ""}
+                      onClick={() => navigate("settings")}
+                    >
+                      <Settings size={18} />
+                      <span>设置</span>
+                    </button>
+                  </div>
+                </nav>
+              );
+            })()}
             {deskMode === "afterSchool" && page === "editor" && (() => {
               const activeStudents = data.students.filter((s) => s.active);
               const sentTotal = activeStudents.filter(
@@ -334,49 +370,59 @@ export default function App() {
                 ? Math.round((sentTotal / activeStudents.length) * 100)
                 : 0;
               return (
-                <div className="sidebar-queue-box" aria-label="学生快捷队列">
-                  <div className="sidebar-progress-head">
-                    <span>今日进度</span>
-                    <strong>
-                      已发 {sentTotal}/{activeStudents.length}
-                    </strong>
+                <>
+                  <button
+                    type="button"
+                    className="sidebar-back-btn"
+                    onClick={() => navigate("today")}
+                  >
+                    <ChevronLeft size={16} />
+                    返回今日工作台
+                  </button>
+                  <div className="sidebar-queue-box" aria-label="学生快捷队列">
+                    <div className="sidebar-progress-head">
+                      <span>今日进度</span>
+                      <strong>
+                        已发 {sentTotal}/{activeStudents.length}
+                      </strong>
+                    </div>
+                    <div className="sidebar-progress-track">
+                      <div
+                        className="sidebar-progress-fill"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <div className="sidebar-queue-list">
+                      {activeStudents.map((s) => {
+                        const st =
+                          data.feedbacks[key(s.id, date)]?.status || "未记录";
+                        const isCurrent = selection?.id === s.id;
+                        const dotClass =
+                          st === "已发送"
+                            ? "is-sent"
+                            : isCurrent
+                              ? "is-current"
+                              : st === "待发送"
+                                ? "is-ready"
+                                : "is-idle";
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            className={`sidebar-queue-item ${isCurrent ? "is-current" : ""}`}
+                            onClick={() => open(s.id, date, "record")}
+                          >
+                            <span className="queue-avatar">{s.name.slice(-1)}</span>
+                            <span className="queue-name">{s.name}</span>
+                            <span className={`queue-state ${dotClass}`}>
+                              {isCurrent ? "当前" : st === "未记录" ? "待记录" : st}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="sidebar-progress-track">
-                    <div
-                      className="sidebar-progress-fill"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                  <div className="sidebar-queue-list">
-                    {activeStudents.map((s) => {
-                      const st =
-                        data.feedbacks[key(s.id, date)]?.status || "未记录";
-                      const isCurrent = selection?.id === s.id;
-                      const dotClass =
-                        st === "已发送"
-                          ? "is-sent"
-                          : isCurrent
-                            ? "is-current"
-                            : st === "待发送"
-                              ? "is-ready"
-                              : "is-idle";
-                      return (
-                        <button
-                          key={s.id}
-                          type="button"
-                          className={`sidebar-queue-item ${isCurrent ? "is-current" : ""}`}
-                          onClick={() => open(s.id, date, "record")}
-                        >
-                          <span className="queue-avatar">{s.name.slice(-1)}</span>
-                          <span className="queue-name">{s.name}</span>
-                          <span className={`queue-state ${dotClass}`}>
-                            {isCurrent ? "当前" : st === "未记录" ? "待记录" : st}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                </>
               );
             })()}
             <p>

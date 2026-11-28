@@ -22,10 +22,14 @@ test("真实浏览器→教师认证→SQLite保存读取，AI失败降级且保
   page,
 }) => {
   await page.goto(origin);
-  await page
-    .locator("main")
-    .getByRole("button", { name: "学生成长记录", exact: true })
-    .click();
+  const openSection = (name: string) =>
+    ((page.viewportSize()?.width || 0) >= 800
+      ? page.locator(".desktop-sidebar")
+      : page.locator("main")
+    )
+      .getByRole("button", { name, exact: true })
+      .click();
+  await openSection("学生成长记录");
   const login = async () => {
     await page.locator(".teacher-connection>summary").click();
     await page.getByLabel("教师访问口令").fill("test-teacher-session-only");
@@ -47,10 +51,7 @@ test("真实浏览器→教师认证→SQLite保存读取，AI失败降级且保
     /test-teacher-session-only|仅后端保存的内部说明/,
   );
   await page.reload();
-  await page
-    .locator("main")
-    .getByRole("button", { name: "学生成长记录", exact: true })
-    .click();
+  await openSection("学生成长记录");
   await login();
   await expect(page.locator(".growth-summary")).toContainText("8/10");
   await page
@@ -67,10 +68,7 @@ test("真实浏览器→教师认证→SQLite保存读取，AI失败降级且保
     .locator("header")
     .getByRole("button", { name: "今日工作台", exact: true })
     .click();
-  await page
-    .locator("main")
-    .getByRole("button", { name: "每周反馈", exact: true })
-    .click();
+  await openSection("每周反馈");
   const request = page.waitForResponse((r) => r.url().endsWith("/api/weekly"));
   await page.getByRole("button", { name: "生成本周反馈", exact: true }).click();
   expect((await request).status()).toBe(503);

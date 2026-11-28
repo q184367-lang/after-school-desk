@@ -45,7 +45,11 @@ async function home(page: Page) {
       .click();
 }
 async function entry(page: Page, name: string) {
-  await page.locator("main").getByRole("button", { name, exact: true }).click();
+  const container =
+    (page.viewportSize()?.width || 0) >= 800
+      ? page.locator(".desktop-sidebar")
+      : page.locator("main");
+  await container.getByRole("button", { name, exact: true }).click();
 }
 async function openScore(page: Page) {
   const card = page.locator(".score-module");

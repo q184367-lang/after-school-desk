@@ -28,27 +28,25 @@ async function home(page: Page) {
 }
 test("周报未保存人工草稿切页与刷新可恢复，不自动归档", async ({ page }) => {
   await start(page);
-  await page
-    .locator("main")
-    .getByRole("button", { name: "每周反馈", exact: true })
-    .click();
+  const openWeekly = () =>
+    ((page.viewportSize()?.width || 0) >= 800
+      ? page.locator(".desktop-sidebar")
+      : page.locator("main")
+    )
+      .getByRole("button", { name: "每周反馈", exact: true })
+      .click();
+  await openWeekly();
   await page.getByRole("button", { name: "生成本周反馈", exact: true }).click();
   await page
     .getByLabel("周反馈文案")
     .fill("尚未归档的人工草稿：数学第3题仍待订正");
   await home(page);
-  await page
-    .locator("main")
-    .getByRole("button", { name: "每周反馈", exact: true })
-    .click();
+  await openWeekly();
   await expect(page.getByLabel("周反馈文案")).toHaveValue(
     "尚未归档的人工草稿：数学第3题仍待订正",
   );
   await page.reload();
-  await page
-    .locator("main")
-    .getByRole("button", { name: "每周反馈", exact: true })
-    .click();
+  await openWeekly();
   await expect(page.getByLabel("周反馈文案")).toHaveValue(
     "尚未归档的人工草稿：数学第3题仍待订正",
   );
