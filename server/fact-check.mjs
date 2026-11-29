@@ -288,12 +288,17 @@ function traitContradiction(text, field, selected, allowed) {
 }
 
 function homeworkContradiction(text, homework) {
-  const statuses = ["全部完成", "基本完成", "部分未完成"];
+  const statuses = ["全部完成", "基本完成", "部分未完成", "未完成"];
   if (!statuses.includes(homework)) return "";
   if (phrasesFor(homework).some((phrase) => negatedPhrase(text, phrase)))
     return "作业完成情况";
   for (const label of statuses) {
     if (label === homework) continue;
+    if (
+      (homework === "部分未完成" && label === "未完成") ||
+      (homework === "未完成" && label === "部分未完成")
+    )
+      continue;
     if (phrasesFor(label).some((phrase) => claimMatches(text, phrase)))
       return "作业完成情况";
   }
@@ -335,6 +340,18 @@ export function inventedFact(text, record) {
     if (text.includes(name) && !subjectAllowed(record, id, name)) return name;
   }
   if (homeworkContradiction(text, record.homework)) return "作业完成情况";
+  const pctMatches = text.match(/\d{1,3}\s*[%％]/g) || [];
+  if (pctMatches.length) {
+    const allowedNumbers = new Set(
+      Object.values(record.accuracy || {})
+        .filter((v) => typeof v === "number")
+        .map((v) => String(v)),
+    );
+    for (const token of pctMatches) {
+      const num = token.replace(/[^\d]/g, "");
+      if (!allowedNumbers.has(num) && !source.includes(num)) return "未记录正确率";
+    }
+  }
   if (/尚未核实/.test(text) && !correctionUnverified(record) && !Object.values(record.subjectChecks||{}).some(c=>c.homeworkStatus==="未核实")) return "尚未核实";
   return "";
 }

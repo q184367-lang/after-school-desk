@@ -1,7 +1,11 @@
 import { installInternal } from "./internal.mjs";
 import { installWeekly } from "./weekly.mjs";
 import { generateDaily, aiConfiguration } from "./ai.mjs";
-import { testCustomProvider, callCustomDaily } from "./custom-ai.mjs";
+import {
+  createCustomProviderStore,
+  getAllowedProviders,
+  testRegisteredProvider,
+} from "./custom-ai.mjs";
 import { generateSiteWeekly } from "./site-weekly.mjs";
 import {
   handleTranscribePayload,
@@ -39,7 +43,17 @@ function localSessionAuthorized(req, token) {
 }
 export function createApp(options = {}) {
   const app = express();
+  const customStore = createCustomProviderStore();
   app.disable("x-powered-by");
+  const isAuthorized = (req, token) => {
+    if (!token) return false;
+    const supplied = Buffer.from(req.get("Authorization") || "");
+    const expected = Buffer.from(`Bearer ${token}`);
+    return (
+      (supplied.length === 0 && localSessionAuthorized(req, token)) ||
+      (supplied.length === expected.length && timingSafeEqual(supplied, expected))
+    );
+  };
   app.use((req, res, next) => {
     if (req.path === "/api/transcribe") return next();
     return express.json({ limit: "64kb" })(req, res, next);
@@ -65,12 +79,65 @@ export function createApp(options = {}) {
   installWeekly(app);
   app.get("/api/ai/status", (_req, res) => {
     res.set("Cache-Control", "no-store");
-    const config = aiConfiguration(process.env);
+    const envConfigured = !!aiConfiguration(process.env) && !!process.env.AI_ACCESS_TOKEN;
+    const customConfigured = !!customStore.getActive() && !!process.env.AI_ACCESS_TOKEN;
     res.json({
-      configured: !!config && !!process.env.AI_ACCESS_TOKEN,
+      configured: envConfigured || customConfigured,
     });
   });
-  app.post("/api/ai/custom-test", async (req, res) => {
+  app.get("/api/ai/provider/status", (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const token = process.env.AI_ACCESS_TOKEN || "";
+    const customMeta = token ? customStore.getPublicMeta() : null;
+    const envConfig = token ? aiConfiguration(process.env) : null;
+    const authenticated = isAuthorized(req, token);
+    if (customMeta) {
+      return res.json({
+        state: "verified",
+        mode: "custom",
+        customEnabled: true,
+        authenticated,
+        requiresToken: !authenticated,
+        providerId: customMeta.providerId,
+        providerLabel: customMeta.providerLabel,
+        ...(authenticated
+          ? {
+              configId: customMeta.configId,
+              apiType: customMeta.apiType,
+              apiModel: customMeta.apiModel,
+              verifiedAt: customMeta.verifiedAt,
+            }
+          : {}),
+        allowedProviders: getAllowedProviders(process.env),
+      });
+    }
+    if (envConfig) {
+      return res.json({
+        state: "verified",
+        mode: "env",
+        customEnabled: true,
+        authenticated,
+        requiresToken: !authenticated,
+        providerLabel: envConfig.providerLabel || "服务端托管 AI",
+        ...(authenticated
+          ? {
+              apiType: envConfig.apiType,
+              apiModel: envConfig.models[0] || "",
+            }
+          : {}),
+        allowedProviders: getAllowedProviders(process.env),
+      });
+    }
+    return res.json({
+      state: "unconfigured",
+      mode: "none",
+      customEnabled: !!token,
+      authenticated,
+      requiresToken: !!token && !authenticated,
+      allowedProviders: token ? getAllowedProviders(process.env) : [],
+    });
+  });
+  app.post("/api/ai/provider/connect", async (req, res) => {
     res.set("Cache-Control", "no-store");
     if (
       !allowRequest(
@@ -82,11 +149,27 @@ export function createApp(options = {}) {
     )
       return res
         .status(429)
-        .json({ ok: false, error: "操作较频繁，请稍后重试" });
-    const result = await testCustomProvider(req.body);
+        .json({ ok: false, code: "RATE_LIMITED", error: "操作较频繁，请稍后重试" });
+    const token = process.env.AI_ACCESS_TOKEN;
+    if (!token)
+      return res.status(503).json({
+        ok: false,
+        code: "AI_AUTH_NOT_CONFIGURED",
+        error: "服务端未配置访问口令，已禁用自定义 AI 连接",
+      });
+    if (!isAuthorized(req, token))
+      return res.status(401).json({
+        ok: false,
+        code: "UNAUTHORIZED",
+        error: "服务访问口令不正确或未通过本机认证",
+      });
+    const result = await testRegisteredProvider(req.body, process.env);
+    if (result.verifiedRecord) {
+      customStore.setActive(result.verifiedRecord);
+    }
     return res.status(result.status).json(result.body);
   });
-  app.post("/api/ai/custom-daily", async (req, res) => {
+  app.post("/api/ai/provider/disconnect", (req, res) => {
     res.set("Cache-Control", "no-store");
     if (
       !allowRequest(
@@ -98,9 +181,22 @@ export function createApp(options = {}) {
     )
       return res
         .status(429)
-        .json({ code: "RATE_LIMITED", error: "操作较频繁，请稍后重试" });
-    const result = await callCustomDaily(req.body);
-    return res.status(result.status).json(result.body);
+        .json({ ok: false, code: "RATE_LIMITED", error: "操作较频繁，请稍后重试" });
+    const token = process.env.AI_ACCESS_TOKEN;
+    if (!token)
+      return res.status(503).json({
+        ok: false,
+        code: "AI_AUTH_NOT_CONFIGURED",
+        error: "服务端未配置访问口令",
+      });
+    if (!isAuthorized(req, token))
+      return res.status(401).json({
+        ok: false,
+        code: "UNAUTHORIZED",
+        error: "服务访问口令不正确或未通过本机认证",
+      });
+    customStore.clear();
+    return res.json({ ok: true });
   });
   app.post("/api/polish", async (req, res) => {
     res.set("Cache-Control", "no-store");
@@ -116,22 +212,17 @@ export function createApp(options = {}) {
         .status(429)
         .json({ code: "RATE_LIMITED", error: "操作较频繁，请稍后重试" });
     const token = process.env.AI_ACCESS_TOKEN;
-    if (
-      !token ||
-      !process.env.AI_API_KEY ||
-      !process.env.AI_BASE_URL ||
-      !process.env.AI_MODEL
-    )
+    const customEnv = customStore.toEnv();
+    const envReady = !!(
+      process.env.AI_API_KEY &&
+      process.env.AI_BASE_URL &&
+      process.env.AI_MODEL
+    );
+    if (!token || (!customEnv && !envReady))
       return res.status(503).json({ error: "AI 未配置，请使用基础模板" });
-    const supplied = Buffer.from(req.get("Authorization") || "");
-    const expected = Buffer.from(`Bearer ${token}`);
-    if (
-      !(supplied.length === 0 && localSessionAuthorized(req, token)) &&
-      (supplied.length !== expected.length ||
-        !timingSafeEqual(supplied, expected))
-    )
+    if (!isAuthorized(req, token))
       return res.status(401).json({ error: "服务访问口令不正确" });
-    const result = await generateDaily(req.body, process.env);
+    const result = await generateDaily(req.body, customEnv || process.env);
     return res.status(result.status).json(result.body);
   });
   app.post("/api/site-weekly", async (req, res) => {

@@ -38,6 +38,7 @@ import { SERVER_AI_BUDGET_MS } from "../src/ai-budget.ts";
 export function aiConfiguration(env) {
   const apiKey = env.AI_API_KEY || env.DASHSCOPE_API_KEY;
   const workspace = env.DASHSCOPE_WORKSPACE_ID;
+  const apiType = env.AI_API_TYPE === "anthropic" ? "anthropic" : "openai";
   const base =
     env.AI_BASE_URL ||
     (workspace && /^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(workspace)
@@ -49,15 +50,32 @@ export function aiConfiguration(env) {
   } catch {
     return null;
   }
+  const cleanBase = base.replace(/\/+$/, "");
+  const endpoint =
+    apiType === "anthropic"
+      ? /\/messages$/i.test(cleanBase)
+        ? cleanBase
+        : /\/v\d+$/i.test(cleanBase)
+          ? `${cleanBase}/messages`
+          : `${cleanBase}/v1/messages`
+      : /\/chat\/completions$/i.test(cleanBase)
+        ? cleanBase
+        : `${cleanBase}/chat/completions`;
+  const primaryModel = env.AI_MODEL || "qwen-flash";
+  const backupModel =
+    env.AI_BACKUP_MODEL !== undefined ? env.AI_BACKUP_MODEL : "qwen-plus";
+  const models = [
+    ...new Set([primaryModel, backupModel].filter(Boolean)),
+  ].slice(0, 2);
   return {
+    apiType,
     apiKey,
-    endpoint: base.replace(/\/$/, "") + "/chat/completions",
-    models: [
-      ...new Set([
-        env.AI_MODEL || "qwen-flash",
-        env.AI_BACKUP_MODEL || "qwen-plus",
-      ]),
-    ].slice(0, 2),
+    endpoint,
+    providerLabel:
+      typeof env.AI_PROVIDER_LABEL === "string"
+        ? env.AI_PROVIDER_LABEL.trim()
+        : "",
+    models,
   };
 }
 
@@ -506,27 +524,49 @@ export async function generateDaily(input, env) {
             : {}),
         };
     try {
+      const isAnthropic = config.apiType === "anthropic";
+      const temperature = OPERATION_TEMPERATURE[context.operation] ?? 0.35;
+      const effectiveSystem =
+        isAnthropic && evidence
+          ? `${systemPrompt}\n请只输出一个合法的 JSON 对象，不要附加任何说明文字。`
+          : systemPrompt;
       const upstream = await fetch(config.endpoint, {
         method: "POST",
-        redirect: "manual",
+        redirect: "error",
         signal: AbortSignal.timeout(Math.min(15000, remaining() - 400)),
-        headers: {
-          Authorization: `Bearer ${config.apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model,
-          ...(!stripOptionalParams && model.startsWith("qwen-")
-            ? { enable_thinking: false }
-            : {}),
-          ...(evidence ? { response_format: { type: "json_object" } } : {}),
-          temperature: OPERATION_TEMPERATURE[context.operation] ?? 0.35,
-          max_tokens: 900,
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: JSON.stringify(input) },
-          ],
-        }),
+        headers: isAnthropic
+          ? {
+              "x-api-key": config.apiKey,
+              "anthropic-version": "2023-06-01",
+              "Content-Type": "application/json",
+            }
+          : {
+              Authorization: `Bearer ${config.apiKey}`,
+              "Content-Type": "application/json",
+            },
+        body: JSON.stringify(
+          isAnthropic
+            ? {
+                model,
+                max_tokens: 900,
+                temperature,
+                system: effectiveSystem,
+                messages: [{ role: "user", content: JSON.stringify(input) }],
+              }
+            : {
+                model,
+                ...(!stripOptionalParams && model.startsWith("qwen-")
+                  ? { enable_thinking: false }
+                  : {}),
+                ...(evidence ? { response_format: { type: "json_object" } } : {}),
+                temperature,
+                max_tokens: 900,
+                messages: [
+                  { role: "system", content: effectiveSystem },
+                  { role: "user", content: JSON.stringify(input) },
+                ],
+              },
+        ),
       });
       if (!upstream.ok) {
         await upstream.body?.cancel().catch(() => {});
@@ -542,7 +582,10 @@ export async function generateDaily(input, env) {
         continue;
       }
       const result = await upstream.json();
-      let text = result?.choices?.[0]?.message?.content;
+      let text = isAnthropic
+        ? result?.content?.find((part) => part?.type === "text")?.text ??
+          result?.content?.[0]?.text
+        : result?.choices?.[0]?.message?.content;
       if (typeof text !== "string" || !text.trim() || text.length > 5000)
         continue;
       if (evidence) {
@@ -555,6 +598,7 @@ export async function generateDaily(input, env) {
             body: {
               text: parentCopy,
               model,
+              ...(config.providerLabel ? { providerLabel: config.providerLabel } : {}),
               source: "ai",
               angleId: selectedAngle.id,
             },
@@ -613,6 +657,7 @@ export async function generateDaily(input, env) {
               body: {
                 text: repaired,
                 model,
+                ...(config.providerLabel ? { providerLabel: config.providerLabel } : {}),
                 source: "ai",
                 factsRestored: true,
                 angleId: selectedAngle.id,
@@ -626,6 +671,7 @@ export async function generateDaily(input, env) {
         body: {
           text: text.trim(),
           model,
+          ...(config.providerLabel ? { providerLabel: config.providerLabel } : {}),
           source: "ai",
           angleId: selectedAngle.id,
         },

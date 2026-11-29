@@ -710,7 +710,11 @@ export function SettingsPage() {
         <div className="setting-static">
           <span>服务状态</span>
           <span className="muted">
-            {aiOnline && aiProviderLabel && aiProviderLabel !== "AI 在线" && aiProviderLabel !== "AI 未连"
+            {aiOnline &&
+            aiProviderLabel &&
+            !["AI 在线", "AI 未连", "服务端托管 AI", "待测试", "暂不可用", "验证中"].includes(
+              aiProviderLabel,
+            )
               ? `已连接 · ${aiProviderLabel}`
               : aiStatus}
           </span>

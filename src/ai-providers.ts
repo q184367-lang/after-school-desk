@@ -1,198 +1,138 @@
 export type AiApiType = "openai" | "anthropic";
 
-export interface AiProviderPreset {
+export type AiConnectionState =
+  | "unconfigured"
+  | "pending"
+  | "testing"
+  | "verified"
+  | "unavailable";
+
+export interface AllowedAiProvider {
   id: string;
   label: string;
-  type: AiApiType;
-  base: string;
-  model: string;
-  placeholderKey?: string;
+  apiType: AiApiType;
+  baseUrl: string;
+  defaultModel: string;
+  allowedBases?: string[];
 }
 
-export interface CustomAiConfig {
+export interface ServerAiStatus {
+  state: "verified" | "unconfigured" | "unavailable";
+  mode: "custom" | "env" | "none";
+  customEnabled: boolean;
+  authenticated: boolean;
+  requiresToken: boolean;
+  configId?: string;
+  providerId?: string;
+  providerLabel?: string;
+  apiType?: AiApiType;
+  apiModel?: string;
+  verifiedAt?: string;
+  allowedProviders: AllowedAiProvider[];
+}
+
+export interface SavedProviderHint {
   providerId: string;
   providerLabel: string;
-  apiType: AiApiType;
-  apiBase: string;
   apiModel: string;
-  apiKey: string;
-  verifiedAt: string | null;
-  verifiedSignature?: string;
+  configId?: string;
 }
 
 export const CUSTOM_AI_STORAGE_KEY = "after-school-ai-provider-v1";
 
-export const AI_PROVIDERS: AiProviderPreset[] = [
-  {
-    id: "deepseek",
-    label: "DeepSeek",
-    type: "openai",
-    base: "https://api.deepseek.com/v1",
-    model: "deepseek-chat",
-    placeholderKey: "sk-...",
-  },
-  {
-    id: "tongyi",
-    label: "通义千问",
-    type: "openai",
-    base: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    model: "qwen-plus",
-    placeholderKey: "sk-...",
-  },
-  {
-    id: "kimi",
-    label: "Kimi",
-    type: "openai",
-    base: "https://api.moonshot.cn/v1",
-    model: "moonshot-v1-8k",
-    placeholderKey: "sk-...",
-  },
-  {
-    id: "glm",
-    label: "智谱 GLM",
-    type: "openai",
-    base: "https://open.bigmodel.cn/api/paas/v4",
-    model: "glm-4-flash",
-  },
-  {
-    id: "doubao",
-    label: "豆包",
-    type: "openai",
-    base: "https://ark.cn-beijing.volces.com/api/v3",
-    model: "doubao-1-5-lite-32k-250115",
-  },
-  {
-    id: "openai",
-    label: "OpenAI",
-    type: "openai",
-    base: "https://api.openai.com/v1",
-    model: "gpt-4o-mini",
-    placeholderKey: "sk-...",
-  },
-  {
-    id: "claude",
-    label: "Claude",
-    type: "anthropic",
-    base: "https://api.anthropic.com/v1",
-    model: "claude-sonnet-4-20250514",
-    placeholderKey: "sk-ant-...",
-  },
-  {
-    id: "gemini",
-    label: "Gemini",
-    type: "openai",
-    base: "https://generativelanguage.googleapis.com/v1beta/openai",
-    model: "gemini-2.5-flash",
-    placeholderKey: "AIza...",
-  },
-  {
-    id: "siliconflow",
-    label: "硅基流动",
-    type: "openai",
-    base: "https://api.siliconflow.cn/v1",
-    model: "Qwen/Qwen2.5-7B-Instruct",
-    placeholderKey: "sk-...",
-  },
-  {
-    id: "step",
-    label: "阶跃星辰",
-    type: "openai",
-    base: "https://api.stepfun.com/v1",
-    model: "step-1-flash",
-  },
-  {
-    id: "groq",
-    label: "Groq",
-    type: "openai",
-    base: "https://api.groq.com/openai/v1",
-    model: "llama-3.3-70b-versatile",
-    placeholderKey: "gsk_...",
-  },
-  {
-    id: "custom",
-    label: "自定义",
-    type: "openai",
-    base: "",
-    model: "",
-    placeholderKey: "sk-...",
-  },
-];
-
-export function configSignature(config: {
-  apiType: AiApiType;
-  apiBase: string;
-  apiModel: string;
-  apiKey: string;
-}): string {
-  return [
-    config.apiType,
-    config.apiBase.trim().replace(/\/+$/, ""),
-    config.apiModel.trim(),
-    config.apiKey.trim(),
-  ].join("|");
+/**
+ * Security upgrade (AI-01):
+ * Remove any legacy plaintext `apiKey` or key-derived `verifiedSignature`
+ * stored in localStorage by earlier builds, retaining only non-secret UI hints.
+ * Returns true if legacy secrets were found and scrubbed.
+ */
+export function scrubLegacyCustomAiStorage(): boolean {
+  try {
+    const raw = localStorage.getItem(CUSTOM_AI_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") {
+      localStorage.removeItem(CUSTOM_AI_STORAGE_KEY);
+      return false;
+    }
+    const hadSecret =
+      "apiKey" in parsed ||
+      "verifiedSignature" in parsed ||
+      "apiBase" in parsed;
+    if (!hadSecret) return false;
+    const providerId =
+      typeof parsed.providerId === "string" ? parsed.providerId.trim() : "";
+    const providerLabel =
+      typeof parsed.providerLabel === "string"
+        ? parsed.providerLabel.trim()
+        : "";
+    const apiModel =
+      typeof parsed.apiModel === "string" ? parsed.apiModel.trim() : "";
+    if (providerId) {
+      const clean: SavedProviderHint = {
+        providerId,
+        providerLabel: providerLabel || providerId,
+        apiModel,
+      };
+      localStorage.setItem(CUSTOM_AI_STORAGE_KEY, JSON.stringify(clean));
+    } else {
+      localStorage.removeItem(CUSTOM_AI_STORAGE_KEY);
+    }
+    return true;
+  } catch {
+    try {
+      localStorage.removeItem(CUSTOM_AI_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    return false;
+  }
 }
 
-export function isCustomAiConfigured(config: CustomAiConfig | null): boolean {
-  return !!(
-    config &&
-    config.apiBase.trim() &&
-    config.apiModel.trim() &&
-    config.apiKey.trim()
-  );
-}
-
-export function isCustomAiVerified(config: CustomAiConfig | null): boolean {
-  if (!isCustomAiConfigured(config) || !config?.verifiedAt) return false;
-  if (!config.verifiedSignature) return true;
-  return config.verifiedSignature === configSignature(config);
-}
-
-export function readCustomAiConfig(): CustomAiConfig | null {
+export function readSavedProviderHint(): SavedProviderHint | null {
   try {
     const raw = localStorage.getItem(CUSTOM_AI_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CustomAiConfig>;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object") return null;
-    const apiType: AiApiType =
-      parsed.apiType === "anthropic" ? "anthropic" : "openai";
-    const preset = AI_PROVIDERS.find((p) => p.id === parsed.providerId);
+    // Never return secrets even if an un-scrubbed object exists
+    if ("apiKey" in parsed || "verifiedSignature" in parsed) {
+      scrubLegacyCustomAiStorage();
+    }
+    const providerId =
+      typeof parsed.providerId === "string" ? parsed.providerId.trim() : "";
+    if (!providerId) return null;
     return {
-      providerId: typeof parsed.providerId === "string" ? parsed.providerId : "custom",
+      providerId,
       providerLabel:
         typeof parsed.providerLabel === "string" && parsed.providerLabel.trim()
           ? parsed.providerLabel.trim()
-          : preset?.label || "自定义",
-      apiType,
-      apiBase: typeof parsed.apiBase === "string" ? parsed.apiBase : "",
-      apiModel: typeof parsed.apiModel === "string" ? parsed.apiModel : "",
-      apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
-      verifiedAt: typeof parsed.verifiedAt === "string" ? parsed.verifiedAt : null,
-      verifiedSignature:
-        typeof parsed.verifiedSignature === "string"
-          ? parsed.verifiedSignature
-          : undefined,
+          : providerId,
+      apiModel: typeof parsed.apiModel === "string" ? parsed.apiModel.trim() : "",
+      ...(typeof parsed.configId === "string" && parsed.configId.trim()
+        ? { configId: parsed.configId.trim() }
+        : {}),
     };
   } catch {
     return null;
   }
 }
 
-export function saveCustomAiConfig(config: CustomAiConfig): CustomAiConfig {
-  const normalized: CustomAiConfig = {
-    ...config,
-    apiBase: config.apiBase.trim(),
-    apiModel: config.apiModel.trim(),
-    apiKey: config.apiKey.trim(),
-  };
+export function saveProviderHint(hint: SavedProviderHint): void {
   try {
-    localStorage.setItem(CUSTOM_AI_STORAGE_KEY, JSON.stringify(normalized));
+    const clean: SavedProviderHint = {
+      providerId: hint.providerId.trim(),
+      providerLabel: hint.providerLabel.trim() || hint.providerId.trim(),
+      apiModel: hint.apiModel.trim(),
+      ...(hint.configId ? { configId: hint.configId } : {}),
+    };
+    localStorage.setItem(CUSTOM_AI_STORAGE_KEY, JSON.stringify(clean));
   } catch {
-    /* ignore storage quota failures */
+    /* ignore storage failures */
   }
-  return normalized;
 }
 
-export function clearCustomAiConfig(): void {
+export function clearProviderHint(): void {
   try {
     localStorage.removeItem(CUSTOM_AI_STORAGE_KEY);
   } catch {
@@ -200,284 +140,224 @@ export function clearCustomAiConfig(): void {
   }
 }
 
-export function resolveProviderEndpoint(apiType: AiApiType, apiBase: string): string {
-  const clean = apiBase.trim().replace(/\/+$/, "");
-  if (apiType === "anthropic") {
-    if (/\/messages$/i.test(clean)) return clean;
-    if (/\/v\d+$/i.test(clean)) return `${clean}/messages`;
-    return `${clean}/v1/messages`;
+export const EMPTY_SERVER_AI_STATUS: ServerAiStatus = {
+  state: "unconfigured",
+  mode: "none",
+  customEnabled: false,
+  authenticated: false,
+  requiresToken: false,
+  allowedProviders: [],
+};
+
+export async function fetchServerAiStatus(
+  accessToken = "",
+  signal?: AbortSignal,
+): Promise<ServerAiStatus> {
+  const headers: Record<string, string> = {};
+  if (accessToken.trim()) {
+    headers.Authorization = `Bearer ${accessToken.trim()}`;
   }
-  if (/\/chat\/completions$/i.test(clean)) return clean;
-  if (/(\/v\d+|\/openai|\/compatible-mode\/v\d+)$/i.test(clean)) {
-    return `${clean}/chat/completions`;
+  try {
+    const res = await fetch("/api/ai/provider/status", {
+      method: "GET",
+      headers,
+      signal,
+    });
+    if (res.ok && res.headers.get("Content-Type")?.includes("application/json")) {
+      const body = (await res.json().catch(() => null)) as Partial<ServerAiStatus> | null;
+      if (body && typeof body.state === "string") {
+        return {
+          state:
+            body.state === "verified" || body.state === "unavailable"
+              ? body.state
+              : "unconfigured",
+          mode:
+            body.mode === "custom" || body.mode === "env" ? body.mode : "none",
+          customEnabled: !!body.customEnabled,
+          authenticated: !!body.authenticated,
+          requiresToken: !!body.requiresToken,
+          ...(typeof body.configId === "string" ? { configId: body.configId } : {}),
+          ...(typeof body.providerId === "string"
+            ? { providerId: body.providerId }
+            : {}),
+          ...(typeof body.providerLabel === "string"
+            ? { providerLabel: body.providerLabel }
+            : {}),
+          ...(body.apiType === "anthropic" || body.apiType === "openai"
+            ? { apiType: body.apiType }
+            : {}),
+          ...(typeof body.apiModel === "string" ? { apiModel: body.apiModel } : {}),
+          ...(typeof body.verifiedAt === "string"
+            ? { verifiedAt: body.verifiedAt }
+            : {}),
+          allowedProviders: Array.isArray(body.allowedProviders)
+            ? body.allowedProviders
+            : [],
+        };
+      }
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") throw err;
   }
-  return `${clean}/v1/chat/completions`;
+
+  // Fallback to legacy /api/ai/status (e.g. older static worker)
+  try {
+    const legacy = await fetch("/api/ai/status", { method: "GET", signal });
+    if (legacy.ok && legacy.headers.get("Content-Type")?.includes("application/json")) {
+      const body = await legacy.json().catch(() => null);
+      if (body && typeof body.configured === "boolean") {
+        return {
+          ...EMPTY_SERVER_AI_STATUS,
+          state: body.configured ? "verified" : "unconfigured",
+          mode: body.configured ? "env" : "none",
+          providerLabel: body.configured ? "服务端托管 AI" : "",
+        };
+      }
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") throw err;
+  }
+
+  return EMPTY_SERVER_AI_STATUS;
 }
 
-export interface CustomAiTestResult {
+export interface ConnectProviderResult {
   ok: boolean;
+  code?: string;
+  configId?: string;
+  providerId?: string;
+  providerLabel?: string;
+  apiType?: AiApiType;
+  apiModel?: string;
+  verifiedAt?: string;
   latencyMs?: number;
   reply?: string;
-  via?: "proxy" | "direct";
   error?: string;
 }
 
-async function directTestConnection(
-  config: Pick<CustomAiConfig, "apiType" | "apiBase" | "apiModel" | "apiKey">,
-  signal?: AbortSignal,
-): Promise<CustomAiTestResult> {
-  const started = Date.now();
-  let endpoint: string;
-  try {
-    endpoint = resolveProviderEndpoint(config.apiType, config.apiBase);
-    const parsed = new URL(endpoint);
-    if (parsed.protocol !== "https:") {
-      return { ok: false, error: "API 地址必须使用 https:// 协议" };
-    }
-  } catch {
-    return { ok: false, error: "API 地址格式不正确" };
+export async function connectServerProvider(params: {
+  providerId: string;
+  apiType: AiApiType;
+  apiBase?: string;
+  apiModel: string;
+  apiKey: string;
+  accessToken?: string;
+  signal?: AbortSignal;
+}): Promise<ConnectProviderResult> {
+  if (!params.providerId.trim() || !params.apiModel.trim() || !params.apiKey.trim()) {
+    return { ok: false, error: "请先选择服务商并完整填写模型名称与 API Key" };
   }
-
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (params.accessToken?.trim()) {
+    headers.Authorization = `Bearer ${params.accessToken.trim()}`;
+  }
   try {
-    const isAnthropic = config.apiType === "anthropic";
-    const headers: Record<string, string> = isAnthropic
-      ? {
-          "Content-Type": "application/json",
-          "x-api-key": config.apiKey.trim(),
-          "anthropic-version": "2023-06-01",
-          "anthropic-dangerous-direct-browser-access": "true",
-        }
-      : {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${config.apiKey.trim()}`,
-        };
-    const payload = isAnthropic
-      ? {
-          model: config.apiModel.trim(),
-          max_tokens: 16,
-          messages: [{ role: "user", content: "只回复四个字：连接成功" }],
-        }
-      : {
-          model: config.apiModel.trim(),
-          max_tokens: 16,
-          temperature: 0,
-          messages: [{ role: "user", content: "只回复四个字：连接成功" }],
-        };
-    const res = await fetch(endpoint, {
+    const res = await fetch("/api/ai/provider/connect", {
       method: "POST",
       headers,
-      body: JSON.stringify(payload),
-      signal,
+      body: JSON.stringify({
+        providerId: params.providerId.trim(),
+        apiType: params.apiType,
+        ...(params.apiBase?.trim() ? { apiBase: params.apiBase.trim() } : {}),
+        apiModel: params.apiModel.trim(),
+        apiKey: params.apiKey.trim(),
+      }),
+      signal: params.signal,
     });
-    const data = await res.json().catch(() => null);
-    if (!res.ok) {
-      const msg =
-        data?.error?.message ||
-        data?.message ||
-        (res.status === 401 || res.status === 403
-          ? "API Key 无效或无该模型权限"
-          : `服务商返回错误 (${res.status})`);
-      return { ok: false, error: String(msg).slice(0, 140) };
+    if (res.status === 404 || res.status === 405) {
+      return {
+        ok: false,
+        code: "NOT_SUPPORTED",
+        error: "当前静态站点不支持浏览器自定义连接，请使用本地模板或服务端环境变量配置",
+      };
     }
-    const reply = isAnthropic
-      ? data?.content?.[0]?.text
-      : data?.choices?.[0]?.message?.content;
-    if (typeof reply !== "string" || !reply.trim()) {
-      return { ok: false, error: "服务商返回内容为空，请检查模型名称" };
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      return {
+        ok: false,
+        code: typeof body?.code === "string" ? body.code : `HTTP_${res.status}`,
+        error:
+          typeof body?.error === "string"
+            ? body.error
+            : res.status === 401
+              ? "服务访问口令不正确，请输入口令后重试"
+              : res.status === 503
+                ? "服务端未启用自定义 AI 托管，请使用本地模板"
+                : `连接失败 (${res.status})`,
+      };
+    }
+    if (!body || body.ok !== true) {
+      return {
+        ok: false,
+        code: typeof body?.code === "string" ? body.code : "CONNECT_FAILED",
+        error:
+          typeof body?.error === "string"
+            ? body.error
+            : "测试连接未通过，请核对模型名称与 API Key",
+      };
     }
     return {
       ok: true,
-      latencyMs: Date.now() - started,
-      reply: reply.trim().slice(0, 40),
-      via: "direct",
+      configId: typeof body.configId === "string" ? body.configId : undefined,
+      providerId: typeof body.providerId === "string" ? body.providerId : params.providerId,
+      providerLabel:
+        typeof body.providerLabel === "string" ? body.providerLabel : params.providerId,
+      apiType: body.apiType === "anthropic" ? "anthropic" : "openai",
+      apiModel: typeof body.apiModel === "string" ? body.apiModel : params.apiModel,
+      verifiedAt: typeof body.verifiedAt === "string" ? body.verifiedAt : undefined,
+      latencyMs: typeof body.latencyMs === "number" ? body.latencyMs : undefined,
+      reply: typeof body.reply === "string" ? body.reply : undefined,
     };
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") {
-      return { ok: false, error: "连接超时，请检查网络或 API 地址" };
+      return { ok: false, code: "ABORTED", error: "已取消本次测试" };
     }
     return {
       ok: false,
-      error: "浏览器直连被拦截（跨域或网络异常），请通过本机服务启动后再测试",
+      code: "NETWORK_ERROR",
+      error: "无法连接本地服务，请检查服务是否在线",
     };
   }
 }
 
-export async function testCustomAiConnection(
-  config: Pick<CustomAiConfig, "apiType" | "apiBase" | "apiModel" | "apiKey">,
-): Promise<CustomAiTestResult> {
-  if (!config.apiBase.trim() || !config.apiModel.trim() || !config.apiKey.trim()) {
-    return { ok: false, error: "请先完整填写 API 地址、模型名称和 API Key" };
+export async function disconnectServerProvider(params?: {
+  accessToken?: string;
+  signal?: AbortSignal;
+}): Promise<{ ok: boolean; error?: string }> {
+  const headers: Record<string, string> = {};
+  if (params?.accessToken?.trim()) {
+    headers.Authorization = `Bearer ${params.accessToken.trim()}`;
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 18000);
   try {
-    // Try local Express backend proxy first to avoid browser CORS blocks
-    try {
-      const proxyRes = await fetch("/api/ai/custom-test", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          apiType: config.apiType,
-          apiBase: config.apiBase.trim(),
-          apiModel: config.apiModel.trim(),
-          apiKey: config.apiKey.trim(),
-        }),
-        signal: controller.signal,
-      });
-      if (proxyRes.status !== 404 && proxyRes.status !== 405) {
-        const body = await proxyRes.json().catch(() => null);
-        if (body && typeof body.ok === "boolean") {
-          return {
-            ok: body.ok,
-            latencyMs: typeof body.latencyMs === "number" ? body.latencyMs : undefined,
-            reply: typeof body.reply === "string" ? body.reply : undefined,
-            via: "proxy",
-            error: typeof body.error === "string" ? body.error : undefined,
-          };
-        }
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        return { ok: false, error: "连接超时，请检查网络或 API 地址" };
-      }
-      // Fall back to direct browser request when proxy is unavailable
-    }
-    return await directTestConnection(config, controller.signal);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-export async function requestCustomDailyAI(
-  config: CustomAiConfig,
-  body: unknown,
-  signal?: AbortSignal,
-): Promise<{
-  text: string;
-  model?: string;
-  fallback?: boolean;
-  reason?: string;
-  reviewNote?: string;
-  angleId?: string;
-}> {
-  // Prefer local backend proxy so grounded fact-check & zero-CORS work identically
-  try {
-    const proxyRes = await fetch("/api/ai/custom-daily", {
+    const res = await fetch("/api/ai/provider/disconnect", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        provider: {
-          apiType: config.apiType,
-          apiBase: config.apiBase.trim(),
-          apiModel: config.apiModel.trim(),
-          apiKey: config.apiKey.trim(),
-        },
-        payload: body,
-      }),
-      signal,
+      headers,
+      signal: params?.signal,
     });
-    if (proxyRes.status !== 404 && proxyRes.status !== 405) {
-      const result = await proxyRes.json().catch(() => null);
-      if (!proxyRes.ok) {
-        throw Error(
-          typeof result?.error === "string"
-            ? result.error
-            : "自定义 AI 服务暂不可用，请检查配置",
-        );
-      }
-      if (typeof result?.text !== "string" || !result.text.trim()) {
-        throw Error("AI 未返回有效文案，请重试");
-      }
-      const fallback = result.source === "template" || result.fallback === true;
+    if (res.status === 404 || res.status === 405) {
+      clearProviderHint();
+      return { ok: true };
+    }
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
       return {
-        text: result.text.trim(),
-        ...(typeof result.angleId === "string" ? { angleId: result.angleId } : {}),
-        ...(fallback
-          ? {
-              fallback: true,
-              ...(typeof result.reviewNote === "string"
-                ? { reviewNote: result.reviewNote }
-                : {}),
-              ...(typeof result.reason === "string" ? { reason: result.reason } : {}),
-            }
-          : { model: typeof result.model === "string" ? result.model : config.apiModel }),
+        ok: false,
+        error:
+          typeof body?.error === "string"
+            ? body.error
+            : res.status === 401
+              ? "需要正确的服务访问口令才能断开连接"
+              : "断开失败，请稍后重试",
       };
     }
+    clearProviderHint();
+    return { ok: true };
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") {
-      throw Error("AI 请求超时，请稍后重试");
+      return { ok: false, error: "操作已取消" };
     }
-    if (err instanceof Error && !/Failed to fetch|NetworkError/i.test(err.message)) {
-      throw err;
-    }
+    return { ok: false, error: "网络连接失败，请稍后重试" };
   }
-
-  // Fallback: direct browser call for static-only hosting
-  const endpoint = resolveProviderEndpoint(config.apiType, config.apiBase);
-  const input = (body && typeof body === "object" ? body : {}) as {
-    name?: string;
-    operation?: string;
-    instruction?: string;
-    style?: string;
-    length?: string;
-    feedback?: { date?: string; record?: unknown; text?: string };
-  };
-  const systemPrompt =
-    "你是晚托班老师的家长沟通文案助手。严格只根据老师提供的记录写发给家长的自然中文反馈，绝不编造未记录的事实、题号、分数或学科细节，不要使用 Markdown 语法或套话空话。";
-  const userPrompt = JSON.stringify({
-    studentName: input.name || "",
-    operation: input.operation || "generate",
-    style: input.style || "自然亲切",
-    length: input.length || "简短",
-    instruction: input.instruction || "",
-    draft: input.feedback?.text || "",
-    record: input.feedback?.record || {},
-  });
-  const isAnthropic = config.apiType === "anthropic";
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: isAnthropic
-      ? {
-          "Content-Type": "application/json",
-          "x-api-key": config.apiKey.trim(),
-          "anthropic-version": "2023-06-01",
-          "anthropic-dangerous-direct-browser-access": "true",
-        }
-      : {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${config.apiKey.trim()}`,
-        },
-    body: JSON.stringify(
-      isAnthropic
-        ? {
-            model: config.apiModel.trim(),
-            max_tokens: 900,
-            system: systemPrompt,
-            messages: [{ role: "user", content: userPrompt }],
-          }
-        : {
-            model: config.apiModel.trim(),
-            max_tokens: 900,
-            temperature: 0.5,
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: userPrompt },
-            ],
-          },
-    ),
-    signal,
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw Error(
-      data?.error?.message || `AI 接口返回错误 (${res.status})，请检查配置`,
-    );
-  }
-  const text = isAnthropic
-    ? data?.content?.[0]?.text
-    : data?.choices?.[0]?.message?.content;
-  if (typeof text !== "string" || !text.trim()) {
-    throw Error("AI 未返回有效文案，请重试");
-  }
-  return { text: text.trim(), model: config.apiModel.trim() };
 }

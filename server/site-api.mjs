@@ -16,6 +16,20 @@ export async function handleSiteApi(request, env) {
     const config = aiConfiguration(env);
     return json({ configured: !!config });
   }
+  if (url.pathname === "/api/ai/provider/status" && request.method === "GET") {
+    const config = aiConfiguration(env);
+    return json({
+      state: config ? "verified" : "unconfigured",
+      mode: config ? "env" : "none",
+      customEnabled: false,
+      authenticated: true,
+      requiresToken: false,
+      providerLabel: config ? config.providerLabel || "服务端托管 AI" : "",
+      apiType: config ? config.apiType : undefined,
+      apiModel: config ? config.models[0] || "" : "",
+      allowedProviders: [],
+    });
+  }
   if (["/api/polish", "/api/site-weekly", "/api/transcribe"].includes(url.pathname)) {
     const isTranscribe = url.pathname === "/api/transcribe";
     if (!allowRequest(workerClientIp(request.headers)))

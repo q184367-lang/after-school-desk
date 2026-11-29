@@ -1,16 +1,11 @@
 import { CLIENT_AI_TIMEOUT_MS } from "./ai-budget";
 import { checkSiteSession } from "./site-session";
-import {
-  isCustomAiConfigured,
-  readCustomAiConfig,
-  requestCustomDailyAI,
-} from "./ai-providers";
 export { CLIENT_AI_TIMEOUT_MS };
 export const AI_CONFIG_PROBLEM = "AI 配置有问题，请联系维护人员。";
 const messages: Record<string, string> = {
   AI_NOT_CONFIGURED: "AI 服务尚未配置，请联系维护人员",
-  MODEL_AUTH_ERROR: "千问密钥或模型权限无效，请联系维护人员",
-  MODEL_REQUEST_ERROR: "AI 接口配置有误，请联系维护人员",
+  MODEL_AUTH_ERROR: "模型密钥或模型权限无效，请检查 AI 配置",
+  MODEL_REQUEST_ERROR: "AI 接口配置有误，请检查后重试",
   MODELS_UNAVAILABLE: "AI 暂不可用或结果未通过检查，请稍后重试",
   INVALID_INPUT: "记录格式不正确，请检查后重试",
   CROSS_SITE_REQUEST: "请从晚托工作台页面重新发起请求",
@@ -23,6 +18,7 @@ export async function requestDailyAI(
 ): Promise<{
   text: string;
   model?: string;
+  providerLabel?: string;
   fallback?: boolean;
   reason?: string;
   reviewNote?: string;
@@ -43,10 +39,6 @@ export async function requestDailyAI(
       },
     };
   })();
-  const customConfig = !token ? readCustomAiConfig() : null;
-  if (customConfig && isCustomAiConfigured(customConfig)) {
-    return requestCustomDailyAI(customConfig, sanitizedBody, signal);
-  }
   let response: Response;
   try {
     response = await fetch("/api/polish", {
@@ -94,10 +86,15 @@ export async function requestDailyAI(
   return {
     text: result.text.trim(),
     ...(typeof result.angleId === "string" ? { angleId: result.angleId } : {}),
+    ...(typeof result.providerLabel === "string" && result.providerLabel.trim()
+      ? { providerLabel: result.providerLabel.trim() }
+      : {}),
     ...(fallback
       ? {
           fallback: true,
-          ...(typeof result.reviewNote === "string" ? {reviewNote:result.reviewNote} : {}),
+          ...(typeof result.reviewNote === "string"
+            ? { reviewNote: result.reviewNote }
+            : {}),
           ...(typeof result.reason === "string" ? { reason: result.reason } : {}),
         }
       : typeof result.model === "string"

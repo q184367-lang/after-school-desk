@@ -80,6 +80,17 @@ import {
 } from "../workflow";
 import { compactFeedback } from "../feedback";
 import { timeLabel } from "./Common";
+function formatAiReceiptLabel(providerLabel?: string, model?: string): string {
+  const cleanProvider = (providerLabel || "").trim();
+  const cleanModel = (model || "").trim();
+  if (cleanProvider && cleanModel) return `${cleanProvider}（${cleanModel}）`;
+  if (cleanProvider) return cleanProvider;
+  if (cleanModel === "qwen-plus") return "千问 Plus（备用）";
+  if (cleanModel === "qwen-flash") return "千问 Flash";
+  if (cleanModel) return cleanModel;
+  return "AI";
+}
+
 export function Editor({
   selection,
 }: {
@@ -97,6 +108,7 @@ export function Editor({
     error,
     readOnly,
     aiOnline,
+    aiAccessToken,
   } = useWorkbench();
   const [mobileInlineEdit, setMobileInlineEdit] = useState(false);
   const [pendingProposal, setPendingProposal] = useState<RefineProposal | null>(
@@ -258,10 +270,12 @@ export function Editor({
     let failure: Error | null = null;
     let aiText = "";
     let model = "";
+    let providerLabel = "";
     let angleId = "";
     let fallback = false;
     let authProblem = false;
     const activeStylePrefs = resolveStylePreferences(data.settings.styleProfile);
+    const effectiveToken = token.trim() || (aiAccessToken || "").trim();
     try {
       const result = await requestDailyAI(
         {
@@ -276,10 +290,11 @@ export function Editor({
           length,
         },
         controller.signal,
-        token.trim(),
+        effectiveToken,
       );
       aiText = result.text;
       model = result.model || "";
+      providerLabel = result.providerLabel || "";
       angleId = result.angleId || "";
       fallback = !!result.fallback;
       authProblem = result.reason === "MODEL_AUTH_ERROR";
@@ -345,7 +360,7 @@ export function Editor({
           notify(AI_CONFIG_PROBLEM);
         } else if (!usedTemplate) {
           notify(
-            `${model === "qwen-plus" ? "千问 Plus（备用）" : "千问 Flash"} 已生成，请核对事实`,
+            `${formatAiReceiptLabel(providerLabel, model)} 已生成，请核对事实`,
           );
         } else if (!failure) {
           notify(templateNotice);
@@ -464,7 +479,7 @@ export function Editor({
           length,
         },
         controller.signal,
-        token.trim(),
+        token.trim() || (aiAccessToken || "").trim(),
       );
       if (JSON.stringify(latest.current) !== snapshot) {
         notify("记录已更新，已丢弃本次 AI 结果");
@@ -488,7 +503,7 @@ export function Editor({
         })
       )
         notify(
-          `${result.model === "qwen-plus" ? "千问 Plus（备用）" : result.model === "qwen-flash" ? "千问 Flash" : "AI"} 润色已生成，请核对事实`,
+          `${formatAiReceiptLabel(result.providerLabel, result.model)} 润色已生成，请核对事实`,
         );
     } catch (error) {
       if (request.current === controller) {
@@ -602,7 +617,7 @@ export function Editor({
             length,
           },
           controller.signal,
-          token.trim(),
+          token.trim() || (aiAccessToken || "").trim(),
         );
         if (JSON.stringify(latest.current) !== snapshot) {
           notify("记录已更新，已丢弃本次精修提案");

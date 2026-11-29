@@ -2,10 +2,11 @@ import { TutoringApp } from "./tutoring/TutoringApp";
 import { ThemeControl, useTheme } from "./ui/ThemeControl";
 import { AiConnectButton, AiConnectModal } from "./ui/AiConnectModal";
 import {
-  isCustomAiConfigured,
-  isCustomAiVerified,
-  readCustomAiConfig,
-  type CustomAiConfig,
+  EMPTY_SERVER_AI_STATUS,
+  fetchServerAiStatus,
+  scrubLegacyCustomAiStorage,
+  type AiConnectionState,
+  type ServerAiStatus,
 } from "./ai-providers";
 import { confirmLeave } from "./leave-guard";
 import { rememberAngle } from "./voice-style";
@@ -86,47 +87,83 @@ export default function App() {
     } | null>(null),
     [toast, setToast] = useState(""),
     [lastSent, setLastSent] = useState<Feedback | null>(null),
-    [serverAiOnline, setServerAiOnline] = useState<boolean | null>(null),
-    [customAiConfig, setCustomAiConfig] = useState<CustomAiConfig | null>(() =>
-      readCustomAiConfig(),
+    [aiLoaded, setAiLoaded] = useState(false),
+    [serverAiStatus, setServerAiStatus] = useState<ServerAiStatus>(
+      EMPTY_SERVER_AI_STATUS,
     ),
+    [aiAccessToken, setAiAccessToken] = useState(""),
+    [aiModalState, setAiModalState] = useState({
+      testing: false,
+      dirty: false,
+      failed: false,
+    }),
     [aiModalOpen, setAiModalOpen] = useState(false);
-  const customAiVerified = isCustomAiVerified(customAiConfig);
-  const customAiConfigured = isCustomAiConfigured(customAiConfig);
-  const aiConnectedGreen = customAiVerified || serverAiOnline === true;
-  const aiPendingVerify = !aiConnectedGreen && customAiConfigured;
-  const aiOnline: boolean | null =
-    customAiVerified || customAiConfigured || serverAiOnline === true
-      ? true
-      : serverAiOnline === false
-        ? false
-        : null;
-  const aiProviderLabel = customAiVerified
-    ? customAiConfig?.providerLabel || "AI 已连"
-    : serverAiOnline === true
-      ? "AI 在线"
-      : customAiConfigured
-        ? "待测试"
-        : "AI 未连";
+
+  const aiConnectionState: AiConnectionState = aiModalState.testing
+    ? "testing"
+    : aiModalState.failed && serverAiStatus.state !== "verified"
+      ? "unavailable"
+      : aiModalState.dirty && serverAiStatus.state !== "verified"
+        ? "pending"
+        : serverAiStatus.state === "verified"
+          ? "verified"
+          : serverAiStatus.state === "unavailable"
+            ? "unavailable"
+            : "unconfigured";
+
+  const aiOnline: boolean | null = !aiLoaded
+    ? null
+    : serverAiStatus.state === "verified";
+
+  const aiProviderLabel =
+    aiConnectionState === "testing"
+      ? "验证中"
+      : aiConnectionState === "verified"
+        ? serverAiStatus.providerLabel || "AI 在线"
+        : aiConnectionState === "pending"
+          ? "待测试"
+          : aiConnectionState === "unavailable"
+            ? "暂不可用"
+            : "AI 未连";
+
   const latest = useRef(data),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     snapshot = useRef(startup.raw),
     blocked = useRef(!!startup.error);
   useTheme(data.settings.theme);
   latest.current = data;
+
+  const refreshServerAiStatus = async (tokenOverride?: string) => {
+    try {
+      const next = await fetchServerAiStatus(
+        tokenOverride !== undefined ? tokenOverride : aiAccessToken,
+      );
+      setServerAiStatus(next);
+      setAiLoaded(true);
+    } catch {
+      setServerAiStatus(EMPTY_SERVER_AI_STATUS);
+      setAiLoaded(true);
+    }
+  };
+
   useEffect(() => {
+    const scrubbed = scrubLegacyCustomAiStorage();
+    if (scrubbed) {
+      setToast("出于安全升级，已清除浏览器旧版明文 API Key，请在 AI 配置中重新连接");
+    }
     const controller = new AbortController();
-    fetch("/api/ai/status", { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body) => {
-        if (body && typeof body.configured === "boolean") {
-          setServerAiOnline(body.configured);
-        } else {
-          setServerAiOnline(false);
+    fetchServerAiStatus("", controller.signal)
+      .then((status) => {
+        if (!controller.signal.aborted) {
+          setServerAiStatus(status);
+          setAiLoaded(true);
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setServerAiOnline(false);
+        if (!controller.signal.aborted) {
+          setServerAiStatus(EMPTY_SERVER_AI_STATUS);
+          setAiLoaded(true);
+        }
       });
     return () => controller.abort();
   }, []);
@@ -284,8 +321,13 @@ export default function App() {
         exportData,
         readOnly: readonly,
         aiOnline,
+        aiConnectionState,
         aiProviderLabel,
-        openAiConfig: () => setAiModalOpen(true),
+        aiAccessToken,
+        openAiConfig: () => {
+          void refreshServerAiStatus();
+          setAiModalOpen(true);
+        },
       }}
     >
       <GrowthProvider>
@@ -509,10 +551,12 @@ export default function App() {
               <div className="header-tools">
                 {deskMode === "afterSchool" && <DatePicker />}
                 <AiConnectButton
-                  connected={aiConnectedGreen}
-                  pending={aiPendingVerify}
+                  state={aiConnectionState}
                   label={aiProviderLabel}
-                  onClick={() => setAiModalOpen(true)}
+                  onClick={() => {
+                    void refreshServerAiStatus();
+                    setAiModalOpen(true);
+                  }}
                 />
                 <ThemeControl compact />
               </div>
@@ -605,10 +649,20 @@ export default function App() {
           <ConfirmHost />
           <AiConnectModal
             open={aiModalOpen}
-            serverConfigured={serverAiOnline === true}
-            config={customAiConfig}
+            serverStatus={serverAiStatus}
+            accessToken={aiAccessToken}
+            onAccessTokenChange={setAiAccessToken}
+            onTestingChange={(testing, dirty, failed) =>
+              setAiModalState((prev) =>
+                prev.testing === testing &&
+                prev.dirty === dirty &&
+                prev.failed === failed
+                  ? prev
+                  : { testing, dirty, failed },
+              )
+            }
+            onStatusRefresh={refreshServerAiStatus}
             onClose={() => setAiModalOpen(false)}
-            onChange={(next) => setCustomAiConfig(next)}
             notify={notify}
           />
           {toast && (
