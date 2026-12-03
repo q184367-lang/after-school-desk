@@ -44,6 +44,13 @@ export function Home() {
         (filter === "已发送" && get(s.id).status === "已发送"),
     );
   const next = active.find((s) => get(s.id).status !== "已发送");
+  const nextFeedback = next ? get(next.id) : null;
+  const nextHasDraft = Boolean(
+    nextFeedback &&
+      (nextFeedback.text.trim() ||
+        nextFeedback.record.event.trim() ||
+        Object.keys(nextFeedback.record.subjectChecks || {}).length > 0),
+  );
   return (
     <div className="page home-page">
       <div className="page-title">
@@ -57,7 +64,7 @@ export function Home() {
           className="primary wide xiaofu-start"
           onClick={() => open(next.id)}
         >
-          继续记录 · {next.name}
+          {nextHasDraft ? `继续记录 · ${next.name}` : `开始记录 · ${next.name}`}
         </button>
       )}
       <div className="growth-entry-links">
@@ -742,22 +749,27 @@ export function SettingsPage() {
           </p>
         )}
       </section>
-      <h2 className="section-label">数据与备份</h2>
+      <h2 className="section-label">数据与备份（仅晚托本机数据）</h2>
       <p className="private-note">
-        全部数据 JSON
-        是老师内部备份，可能包含评分和说明，不得作为家长报告发送。家长文案请使用每日/每周反馈中的复制按钮。
+        本页导出、导入与清空仅作用于<strong>晚托本机数据</strong>（学生、每日/每周反馈）。
+        <strong>家教本机数据</strong>请切换到「家教」首页单独导出或导入；
+        <strong>服务端内部积分</strong>保存在本机 SQLite 后端。所有备份均不含家长发送权限，且绝不含 AI API Key。
       </p>
       <section className="surface settings-list">
         <div className="setting-static">
-          <span>存储方式</span>
-          <span className="muted">本机保存</span>
+          <span>晚托数据存储</span>
+          <span className="muted">本机保存（与家教隔离）</span>
         </div>
         <div className="setting-static">
-          <span>云端同步</span>
-          <span className="muted">未开启</span>
+          <span>家教数据存储</span>
+          <span className="muted">家教页独立备份/导入</span>
+        </div>
+        <div className="setting-static">
+          <span>服务端内部积分</span>
+          <span className="muted">仅连接本机后端时入库</span>
         </div>
         <p className="setting-help">
-          手机与电脑的数据不会自动同步。清理浏览器前请先导出备份。
+          手机与电脑的本机数据不会自动同步。清理浏览器缓存前请分别导出晚托与家教备份。
         </p>
         <button className="setting-static blue" onClick={exportData}>
           <Download size={18} />
@@ -770,7 +782,7 @@ export function SettingsPage() {
         <button
           onClick={() => {
             if (
-              prompt("请输入“删除全部数据”以确认。建议先导出备份。") ===
+              prompt("请输入“删除全部数据”以确认（仅清空晚托本机数据，不影响家教记录）。建议先导出备份。") ===
                 "删除全部数据" &&
               save({
                 ...data,

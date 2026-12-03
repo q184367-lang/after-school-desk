@@ -200,6 +200,11 @@ export default function App() {
     setPage(next);
     window.scrollTo(0, 0);
   };
+  const switchDeskMode = (next: "afterSchool" | "tutoring") => {
+    if (next === deskMode) return;
+    if (!confirmLeave()) return;
+    setDeskMode(next);
+  };
   const setDate = (value: string) => {
     if (value !== date && !confirmLeave()) return;
     updateDate(value);
@@ -344,7 +349,7 @@ export default function App() {
                 role="tab"
                 aria-selected={deskMode === "afterSchool"}
                 className={deskMode === "afterSchool" ? "active" : ""}
-                onClick={() => setDeskMode("afterSchool")}
+                onClick={() => switchDeskMode("afterSchool")}
               >
                 晚托
               </button>
@@ -353,7 +358,7 @@ export default function App() {
                 role="tab"
                 aria-selected={deskMode === "tutoring"}
                 className={deskMode === "tutoring" ? "active" : ""}
-                onClick={() => setDeskMode("tutoring")}
+                onClick={() => switchDeskMode("tutoring")}
               >
                 家教
               </button>
@@ -531,7 +536,7 @@ export default function App() {
                         role="tab"
                         aria-selected={deskMode === "afterSchool"}
                         className={deskMode === "afterSchool" ? "active" : ""}
-                        onClick={() => setDeskMode("afterSchool")}
+                        onClick={() => switchDeskMode("afterSchool")}
                       >
                         晚托
                       </button>
@@ -540,7 +545,7 @@ export default function App() {
                         role="tab"
                         aria-selected={deskMode === "tutoring"}
                         className={deskMode === "tutoring" ? "active" : ""}
-                        onClick={() => setDeskMode("tutoring")}
+                        onClick={() => switchDeskMode("tutoring")}
                       >
                         家教
                       </button>

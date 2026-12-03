@@ -76,6 +76,7 @@ describe("阶段 1 前端（AI-01 & AI-04）：清除旧明文密钥、切预设
       state: "unconfigured",
       mode: "none",
       customEnabled: true,
+      staticHost: false,
       authenticated: true,
       requiresToken: false,
       allowedProviders: [

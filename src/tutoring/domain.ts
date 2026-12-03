@@ -71,6 +71,7 @@ export interface TutoringDraftSlot {
   status: TutoringStatus;
   copiedAt: string | null;
   sentAt: string | null;
+  lastManualText?: string;
 }
 
 export interface TutoringLesson {
@@ -89,12 +90,14 @@ export interface TutoringLesson {
   teacherMemo: string;
   /** After-lesson feedback ("课后反馈") draft & send state. */
   text: string;
+  lastManualText?: string;
   angleId?: string;
   status: TutoringStatus;
   copiedAt: string | null;
   sentAt: string | null;
   /** Separate pre-lesson notice ("课前通知") draft & send state. */
   preNoticeText?: string;
+  preNoticeLastManualText?: string;
   preNoticeStatus?: TutoringStatus;
   preNoticeCopiedAt?: string | null;
   preNoticeSentAt?: string | null;
@@ -113,6 +116,7 @@ export function readTutoringSlot(
       status: lesson.preNoticeStatus ?? "未记录",
       copiedAt: lesson.preNoticeCopiedAt ?? null,
       sentAt: lesson.preNoticeSentAt ?? null,
+      lastManualText: lesson.preNoticeLastManualText,
     };
   }
   return {
@@ -120,6 +124,7 @@ export function readTutoringSlot(
     status: lesson.status,
     copiedAt: lesson.copiedAt,
     sentAt: lesson.sentAt,
+    lastManualText: lesson.lastManualText,
   };
 }
 
@@ -133,6 +138,9 @@ export function patchTutoringSlot(
     return {
       ...lesson,
       ...(patch.text !== undefined ? { preNoticeText: patch.text } : {}),
+      ...(patch.lastManualText !== undefined
+        ? { preNoticeLastManualText: patch.lastManualText }
+        : {}),
       ...(patch.status !== undefined ? { preNoticeStatus: patch.status } : {}),
       ...(patch.copiedAt !== undefined
         ? { preNoticeCopiedAt: patch.copiedAt }
@@ -144,6 +152,9 @@ export function patchTutoringSlot(
   return {
     ...lesson,
     ...(patch.text !== undefined ? { text: patch.text } : {}),
+    ...(patch.lastManualText !== undefined
+      ? { lastManualText: patch.lastManualText }
+      : {}),
     ...(patch.status !== undefined ? { status: patch.status } : {}),
     ...(patch.copiedAt !== undefined ? { copiedAt: patch.copiedAt } : {}),
     ...(patch.sentAt !== undefined ? { sentAt: patch.sentAt } : {}),

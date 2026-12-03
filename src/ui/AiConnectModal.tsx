@@ -24,6 +24,9 @@ import {
   type ServerAiStatus,
 } from "../ai-providers";
 
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+
 export function AiConnectButton({
   state,
   label,
@@ -110,6 +113,7 @@ export function AiConnectModal({
     message: string;
   }>({ kind: "idle", message: "" });
 
+  const dialogRef = useRef<HTMLDivElement>(null);
   const keyInputRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -142,7 +146,8 @@ export function AiConnectModal({
 
     const hint = readSavedProviderHint();
     const initialId =
-      serverStatus.mode === "custom" && serverStatus.providerId
+      (serverStatus.mode === "custom" || serverStatus.mode === "direct") &&
+      serverStatus.providerId
         ? serverStatus.providerId
         : hint?.providerId && providers.some((p) => p.id === hint.providerId)
           ? hint.providerId
@@ -150,13 +155,15 @@ export function AiConnectModal({
     const preset = providers.find((p) => p.id === initialId) || providers[0];
     setProviderId(preset?.id || "");
     setApiType(
-      serverStatus.mode === "custom" && serverStatus.apiType
+      (serverStatus.mode === "custom" || serverStatus.mode === "direct") &&
+        serverStatus.apiType
         ? serverStatus.apiType
         : preset?.apiType || "openai",
     );
     setApiBase(preset?.baseUrl || "");
     setApiModel(
-      serverStatus.mode === "custom" && serverStatus.apiModel
+      (serverStatus.mode === "custom" || serverStatus.mode === "direct") &&
+        serverStatus.apiModel
         ? serverStatus.apiModel
         : hint?.providerId === preset?.id && hint?.apiModel
           ? hint.apiModel
@@ -168,16 +175,52 @@ export function AiConnectModal({
     setTestState({ kind: "idle", message: "" });
   }, [open, serverStatus, providers]);
 
+  // UI-01: Focus trap inside modal + restore focus to trigger button on close/Esc
   useEffect(() => {
     if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+    const previous = document.activeElement as HTMLElement | null;
+    const root = dialogRef.current;
+    if (root && !root.contains(document.activeElement)) {
+      const firstFocusable = root.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      (firstFocusable || root).focus();
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
         cancelInFlight();
         onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !root) return;
+      const items = [...root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)];
+      if (!items.length) {
+        event.preventDefault();
+        root.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (!active || !root.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      previous?.focus?.();
+    };
   }, [open, onClose]);
 
   useEffect(() => () => cancelInFlight(), []);
@@ -187,6 +230,7 @@ export function AiConnectModal({
   const activePreset = providers.find((p) => p.id === providerId);
   const isCustomAllowed = activePreset?.id === "custom";
   const isConnected = serverStatus.state === "verified";
+  const isDirectMode = serverStatus.staticHost;
 
   const selectProvider = (id: string) => {
     const preset = providers.find((p) => p.id === id);
@@ -227,7 +271,7 @@ export function AiConnectModal({
       });
       return;
     }
-    if (serverStatus.requiresToken && !accessToken.trim()) {
+    if (!isDirectMode && serverStatus.requiresToken && !accessToken.trim()) {
       setTestState({
         kind: "error",
         message: "当前服务需要访问口令，请先填写服务访问口令后再测试连接",
@@ -249,6 +293,7 @@ export function AiConnectModal({
         apiModel: apiModel.trim(),
         apiKey: apiKey.trim(),
         accessToken: accessToken.trim(),
+        staticHost: isDirectMode,
         signal: controller.signal,
       });
       if (seq !== requestSeqRef.current) return;
@@ -267,7 +312,10 @@ export function AiConnectModal({
           typeof result.latencyMs === "number" ? ` · ${result.latencyMs}ms` : "";
         setTestState({
           kind: "ok",
-          message: `连接成功（${result.providerLabel || activePreset?.label} · ${result.apiModel || apiModel.trim()}${latency}），密钥已由服务端内存托管`,
+          message:
+            result.via === "direct"
+              ? `连接成功（${result.providerLabel || activePreset?.label} · ${result.apiModel || apiModel.trim()}${latency}），密钥仅驻留当前页面内存，已开启前端事实校验`
+              : `连接成功（${result.providerLabel || activePreset?.label} · ${result.apiModel || apiModel.trim()}${latency}），密钥已由服务端内存托管`,
         });
         notify(
           `AI 已连接：${result.providerLabel || activePreset?.label}（${result.apiModel || apiModel.trim()}）`,
@@ -290,6 +338,7 @@ export function AiConnectModal({
     cancelInFlight();
     const result = await disconnectServerProvider({
       accessToken: accessToken.trim(),
+      staticHost: isDirectMode,
     });
     if (!result.ok) {
       setTestState({
@@ -303,7 +352,11 @@ export function AiConnectModal({
     setDirty(false);
     setTestState({ kind: "idle", message: "" });
     await onStatusRefresh(accessToken.trim());
-    notify("已断开当前自定义 AI 连接，并清空服务端内存密钥");
+    notify(
+      isDirectMode
+        ? "已断开连接并清空当前页面内存中的密钥"
+        : "已断开当前自定义 AI 连接，并清空服务端内存密钥",
+    );
   };
 
   return (
@@ -318,10 +371,12 @@ export function AiConnectModal({
       }}
     >
       <div
+        ref={dialogRef}
         className="ai-modal-card surface"
         role="dialog"
         aria-modal="true"
         aria-labelledby="ai-modal-title"
+        tabIndex={-1}
       >
         <div className="ai-modal-head">
           <div className="ai-modal-title-group">
@@ -334,13 +389,15 @@ export function AiConnectModal({
             <div>
               <h2 id="ai-modal-title">AI 服务配置</h2>
               <p className="ai-modal-subtitle">
-                {serverStatus.mode === "custom"
+                {serverStatus.mode === "custom" || serverStatus.mode === "direct"
                   ? `当前生效：${serverStatus.providerLabel || "自定义 AI"}${serverStatus.apiModel ? `（${serverStatus.apiModel}）` : ""}`
                   : serverStatus.mode === "env"
                     ? `当前生效：${serverStatus.providerLabel || "服务端托管 AI"}${serverStatus.apiModel ? `（${serverStatus.apiModel}）` : ""}`
-                    : serverStatus.customEnabled
-                      ? "选择服务端登记的服务商并测试连接，通过后亮绿"
-                      : "当前页面为本地模板模式"}
+                    : isDirectMode
+                      ? "在线会话直连模式 · 密钥仅存当前内存（不落盘）"
+                      : serverStatus.customEnabled
+                        ? "选择服务端登记的服务商并测试连接，通过后亮绿"
+                        : "当前页面为本地模板模式"}
               </p>
             </div>
           </div>
@@ -370,14 +427,26 @@ export function AiConnectModal({
                 <p>
                   {serverStatus.mode === "env"
                     ? "密钥由服务端环境变量保管，所有生成均经过事实核对，无需在浏览器填写 API Key。"
-                    : "为防止跳过事实校验和浏览器泄露密钥，静态站点不支持浏览器直连第三方 API。你可以继续使用本地模板，或启动带访问口令的本机服务端后连接服务商。"}
+                    : "当前服务端未开启自定义口令托管，请使用本地模板或配置 AI_ACCESS_TOKEN 后连接服务商。"}
                 </p>
               </div>
             </div>
           ) : (
             <>
+              {isDirectMode && (
+                <div className="ai-direct-tip">
+                  <ShieldCheck size={15} />
+                  <span>
+                    当前为纯静态在线版：推荐使用 <b>DeepSeek / 智谱 GLM / 硅基流动 / OpenAI / Gemini</b> 直接测试（标「需代理」的服务商因跨域限制需通过本机或 Render 后端连接）。
+                  </span>
+                </div>
+              )}
               <div className="ai-provider-section">
-                <span className="ai-field-label">已登记服务商（服务端白名单）</span>
+                <span className="ai-field-label">
+                  {isDirectMode
+                    ? "官方登记服务商（固定 HTTPS 端点）"
+                    : "已登记服务商（服务端白名单）"}
+                </span>
                 <div
                   className="ai-provider-grid"
                   role="group"
@@ -389,10 +458,13 @@ export function AiConnectModal({
                       type="button"
                       className={`ai-provider-chip ${
                         providerId === p.id ? "is-selected" : ""
-                      }`}
+                      } ${isDirectMode && p.corsFriendly === false ? "is-proxy-only" : ""}`}
                       onClick={() => selectProvider(p.id)}
                     >
-                      {p.label}
+                      <span>{p.label}</span>
+                      {isDirectMode && p.corsFriendly === false && (
+                        <small className="ai-chip-tag">需代理</small>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -418,7 +490,7 @@ export function AiConnectModal({
                   <input
                     type="text"
                     aria-label="模型名称"
-                    placeholder="如 deepseek-chat / qwen-plus"
+                    placeholder="如 deepseek-chat / glm-4-flash"
                     value={apiModel}
                     onChange={(e) => {
                       cancelInFlight();
@@ -458,7 +530,7 @@ export function AiConnectModal({
                 )}
               </label>
 
-              {serverStatus.requiresToken && (
+              {!isDirectMode && serverStatus.requiresToken && (
                 <label className="ai-field">
                   <span className="ai-field-label">
                     <KeyRound
@@ -483,7 +555,9 @@ export function AiConnectModal({
 
               <label className="ai-field">
                 <span className="ai-field-label">
-                  API Key（不写入浏览器存储，仅交由服务端内存验证与托管）
+                  {isDirectMode
+                    ? "API Key（仅存在当前页面内存，刷新自动清空，绝不写入本地存储）"
+                    : "API Key（不写入浏览器存储，仅交由服务端内存验证与托管）"}
                 </span>
                 <div className="ai-key-input-wrap">
                   <input
@@ -550,13 +624,13 @@ export function AiConnectModal({
                 </>
               )}
             </button>
-            {serverStatus.mode === "custom" && (
+            {(serverStatus.mode === "custom" || serverStatus.mode === "direct") && (
               <button
                 type="button"
                 className="ai-clear-btn"
                 disabled={testing}
                 onClick={handleDisconnect}
-                title="断开当前自定义连接并清空服务端内存密钥"
+                title="断开当前连接并清空内存密钥"
               >
                 <Trash2 size={15} />
                 断开连接
@@ -566,7 +640,7 @@ export function AiConnectModal({
         )}
 
         <p className="ai-modal-footnote">
-          适用范围：用于「晚托每日反馈」的生成、润色与句段精修（所有模型输出统一经服务端事实校验，异常时自动降级本地模板）。家教与周报若未配置服务端密钥仍使用本地模板。密钥不会落盘到浏览器存储或备份文件。
+          适用范围：用于「晚托每日反馈」的生成、润色与句段精修（所有模型输出统一经事实核对，异常或矛盾自动降级本地模板）。密钥不会落盘到浏览器存储或导出备份。
         </p>
       </div>
     </div>

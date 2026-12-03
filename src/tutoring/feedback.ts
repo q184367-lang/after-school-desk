@@ -165,14 +165,37 @@ const SECTION_ICON_MAP: Record<string, string> = {
   科学: "🌿",
 };
 
-function applyTutoringSectionIcons(text: string): string {
+function stripTutoringSectionIcons(text: string): string {
   return text
+    .replace(
+      /^(?:[📖📐🔤🔬🧪🌿📌]\uFE0F?\s*)(语文|数学|英语|物理|化学|科学)(方面：|：)/gmu,
+      "$1$2",
+    )
+    .replace(/^💡\uFE0F?\s*(另外提醒一下：|状态提醒：)/gmu, "$1")
+    .replace(/^📚\uFE0F?\s*(本节目标：)/gmu, "$1")
+    .replace(/^🎒\uFE0F?\s*(课前准备：)/gmu, "$1");
+}
+
+function applyTutoringSectionIcons(text: string): string {
+  const clean = stripTutoringSectionIcons(text);
+  return clean
     .replace(
       /^(语文|数学|英语|物理|化学|科学)(方面：|：)/gm,
       (_, subj: string, suffix: string) =>
         `${SECTION_ICON_MAP[subj] || "📌"} ${subj}${suffix}`,
     )
-    .replace(/^(另外提醒一下：|状态提醒：)/gm, "💡 $1");
+    .replace(/^(另外提醒一下：|状态提醒：)/gm, "💡 $1")
+    .replace(/^(本节目标：)/gm, "📚 $1")
+    .replace(/^(课前准备：)/gm, "🎒 $1");
+}
+
+/**
+ * Pure formatting toggle for tutoring section icons (D-01).
+ * Never rewrites or discards teacher-edited prose in either pre-lesson or after-lesson drafts.
+ */
+export function formatTutoringSectionIcons(text: string, enabled: boolean): string {
+  if (!text.trim()) return text;
+  return enabled ? applyTutoringSectionIcons(text) : stripTutoringSectionIcons(text);
 }
 
 /**

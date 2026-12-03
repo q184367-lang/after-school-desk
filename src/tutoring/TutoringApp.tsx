@@ -13,8 +13,15 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { today, type Style } from "../domain";
+import {
+  mergeTutoringImport,
+  parseTutoringImport,
+  previewTutoringImport,
+  type TutoringImportPreview,
+} from "../import-data";
 import { forwardToWeChat } from "../wechat-share";
 import { appendVoiceTranscript } from "../voice-input";
 import { pickNarrativeAngle, rememberAngle } from "../voice-style";
@@ -56,7 +63,11 @@ import {
   type TutoringStudent,
   type TutoringSubjectEntry,
 } from "./domain";
-import { createPreLessonNotice, createTutoringFeedback } from "./feedback";
+import {
+  createPreLessonNotice,
+  createTutoringFeedback,
+  formatTutoringSectionIcons,
+} from "./feedback";
 
 type View = "home" | "lesson" | "history";
 type FeedbackKind = TutoringDraftKind;
@@ -98,6 +109,10 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
   const [newGrade, setNewGrade] = useState("四年级");
   const [newSubjects, setNewSubjects] = useState<string[]>(["语文", "英语"]);
   const [newTotal, setNewTotal] = useState("20");
+  const [importPreview, setImportPreview] =
+    useState<TutoringImportPreview | null>(null);
+  const [importError, setImportError] = useState("");
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -162,6 +177,45 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
       notify("已导出家教完整数据备份（含内部备忘，请勿发给家长）");
     } catch {
       notify("导出失败，请检查浏览器权限");
+    }
+  };
+
+  const handleImportFile = async (file: File | undefined) => {
+    if (!file) return;
+    setImportError("");
+    setImportPreview(null);
+    try {
+      const rawText = await file.text();
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(rawText);
+      } catch {
+        throw Error("备份文件已损坏或不是合法 JSON，未修改任何家教数据");
+      }
+      const incoming = parseTutoringImport(parsedJson);
+      setImportPreview(previewTutoringImport(data, incoming));
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : "无法读取家教备份文件，未修改原记录",
+      );
+    } finally {
+      if (importInputRef.current) importInputRef.current.value = "";
+    }
+  };
+
+  const confirmTutoringImport = () => {
+    if (!importPreview) return;
+    const merged = mergeTutoringImport(data, importPreview.data);
+    if (persist(merged.data)) {
+      setImportPreview(null);
+      setImportError("");
+      notify(
+        `已导入家教备份：新增 ${merged.addedStudents} 位学员、${merged.addedLessons} 节课次${
+          merged.skippedLessons > 0
+            ? `，跳过 ${merged.skippedLessons} 条已存在课次（保护原记录）`
+            : ""
+        }`,
+      );
     }
   };
 
@@ -345,39 +399,113 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
     if (!activeLesson || !activeStudent) return;
     const slot = readTutoringSlot(activeLesson, feedbackKind);
     const now = new Date().toISOString();
+    // D-01: Pure formatting transform on existing text — NEVER overwrite teacher-edited prose
     const text = slot.text.trim()
-      ? buildTextForKind(
-          activeStudent,
-          activeLesson,
-          feedbackKind,
-          data.settings.style,
-          data.settings.length,
-          data.settings.emoji,
-          nextIcons,
-        )
+      ? formatTutoringSectionIcons(slot.text, nextIcons)
       : slot.text;
+    const nextManual = slot.lastManualText
+      ? formatTutoringSectionIcons(slot.lastManualText, nextIcons)
+      : undefined;
     persist({
       ...data,
       settings: { ...data.settings, sectionIcons: nextIcons },
       lessons: data.lessons.map((l) =>
         l.id === activeLesson.id
-          ? patchTutoringSlot(l, feedbackKind, { text, copiedAt: null }, now)
+          ? patchTutoringSlot(
+              l,
+              feedbackKind,
+              {
+                text,
+                ...(nextManual !== undefined ? { lastManualText: nextManual } : {}),
+                copiedAt: null,
+              },
+              now,
+            )
           : l,
       ),
     });
   };
 
-  const applyTutoringProposal = () => {
-    if (!activeLesson || !pendingProposal) return;
-    const slot = readTutoringSlot(activeLesson, "after");
-    if (slot.text.trim() !== pendingProposal.original.trim()) {
-      setPendingProposal(null);
-      notify("原稿已变动，请重新生成精修提案");
+  const applySettingChangeWithDraftGuard = (
+    nextSettings: Partial<TutoringData["settings"]>,
+    label: string,
+  ) => {
+    if (!activeLesson || !activeStudent) return;
+    const mergedSettings = { ...data.settings, ...nextSettings };
+    const slot = readTutoringSlot(activeLesson, feedbackKind);
+    const now = new Date().toISOString();
+    if (!slot.text.trim()) {
+      persist({ ...data, settings: mergedSettings });
       return;
     }
-    updateActiveSlot({ text: pendingProposal.proposed, copiedAt: null }, "after");
+    const candidate = buildTextForKind(
+      activeStudent,
+      activeLesson,
+      feedbackKind,
+      mergedSettings.style,
+      mergedSettings.length,
+      mergedSettings.emoji,
+      !!mergedSettings.sectionIcons,
+    );
+    const hasManualEdit =
+      !!slot.lastManualText && slot.lastManualText.trim() === slot.text.trim();
+    if (hasManualEdit) {
+      persist({ ...data, settings: mergedSettings });
+      if (candidate.trim() !== slot.text.trim()) {
+        const locks = extractFactLocks(slot.text);
+        setPendingProposal({
+          original: slot.text,
+          proposed: candidate,
+          instruction: `按新${label}重排草稿（确认后替换，原手改稿可随时恢复）`,
+          source: "local",
+          lockedCount: locks.length,
+          diff: buildRefineDiff(slot.text, candidate),
+        });
+        notify(`已更新${label}偏好并保护你的手改稿；如需按新设置替换请确认提案`);
+      }
+      return;
+    }
+    persist({
+      ...data,
+      settings: mergedSettings,
+      lessons: data.lessons.map((l) =>
+        l.id === activeLesson.id
+          ? patchTutoringSlot(l, feedbackKind, { text: candidate, copiedAt: null }, now)
+          : l,
+      ),
+    });
+  };
+
+  const restoreLastManualDraft = () => {
+    if (!activeLesson) return;
+    const slot = readTutoringSlot(activeLesson, feedbackKind);
+    if (!slot.lastManualText) return;
+    updateActiveSlot(
+      { text: slot.lastManualText, copiedAt: null },
+      feedbackKind,
+    );
     setPendingProposal(null);
-    notify("已应用家教精修提案，请核对后复制发送");
+    notify("已恢复最近一次手改文案");
+  };
+
+  const applyTutoringProposal = () => {
+    if (!activeLesson || !pendingProposal) return;
+    const slot = readTutoringSlot(activeLesson, feedbackKind);
+    if (slot.text.trim() !== pendingProposal.original.trim()) {
+      setPendingProposal(null);
+      notify("原稿已变动，请重新生成提案");
+      return;
+    }
+    updateActiveSlot(
+      {
+        text: pendingProposal.proposed,
+        ...(slot.lastManualText ? { lastManualText: slot.lastManualText } : {}),
+        copiedAt: null,
+      },
+      feedbackKind,
+    );
+    setPendingProposal(null);
+    notify("已应用新文案提案（仍可点击「恢复最近手改版」找回原稿）");
   };
 
   const rejectTutoringProposal = () => {
@@ -679,6 +807,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       </div>
                       <VoiceMicButton
                         label="语音速记本节辅导"
+                        targetId="tutoring-quick-note"
                         disabled={locked}
                         contextKey={`${activeLesson.id}:${activeLesson.sessionNumber}:${activeLesson.date}:${activeLesson.updatedAt}`}
                         onTranscript={(chunk) =>
@@ -694,27 +823,37 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                     </div>
                     <textarea
                       id="tutoring-quick-note"
-                      placeholder="例如：语文阅读理解能独立找线索但表达需加强；英语听写U5单词已掌握……"
+                      inputMode="text"
+                      enterKeyHint="done"
+                      placeholder="点「输入法语音」用手机键盘🎤或 Win+H 说话，例如：语文阅读理解能独立找线索但表达需加强；英语听写U5单词已掌握……"
                       value={activeLesson.quickNote || ""}
                       onChange={(e) => {
                         setSplitPreview(null);
                         updateLesson({ quickNote: e.target.value });
                       }}
                     />
-                    {((activeLesson.quickNote || "").trim() || lessonBeforeSplit) &&
-                      !locked && (
+                    {(() => {
+                      const noteText = (activeLesson.quickNote || "").trim();
+                      if ((!noteText && !lessonBeforeSplit) || locked) return null;
+                      const detected = noteText
+                        ? splitTutoringNote(activeLesson.quickNote || "")
+                        : null;
+                      const detectedCount = detected?.candidates.length || 0;
+                      return (
                         <div className="note-split-trigger-row">
-                          {(activeLesson.quickNote || "").trim() && (
+                          {noteText && (
                             <button
                               type="button"
-                              className="choice note-split-btn"
+                              className={`choice note-split-btn ${detectedCount > 0 && !splitPreview ? "has-detected" : ""}`}
                               onClick={() =>
                                 setSplitPreview(
-                                  splitTutoringNote(activeLesson.quickNote || ""),
+                                  detected || splitTutoringNote(activeLesson.quickNote || ""),
                                 )
                               }
                             >
-                              拆科预览（显式科目词）
+                              {detectedCount > 0
+                                ? `检测到 ${detectedCount} 条分科速记 · 一键拆科确认`
+                                : "拆科预览（显式科目词）"}
                             </button>
                           )}
                           {lessonBeforeSplit && (
@@ -735,7 +874,8 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                             </button>
                           )}
                         </div>
-                      )}
+                      );
+                    })()}
                     {splitPreview && !locked && (
                       <NoteSplitPanel
                         candidates={splitPreview.candidates.map((c) => ({
@@ -1101,7 +1241,11 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                           aria-label="家教快捷预览编辑"
                           value={activeSlot.text}
                           onChange={(e) =>
-                            updateActiveSlot({ text: e.target.value, copiedAt: null })
+                            updateActiveSlot({
+                              text: e.target.value,
+                              lastManualText: e.target.value,
+                              copiedAt: null,
+                            })
                           }
                         />
                       ) : (
@@ -1193,6 +1337,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       onChange={(e) =>
                         updateActiveSlot({
                           text: e.target.value,
+                          lastManualText: e.target.value,
                           copiedAt: null,
                         })
                       }
@@ -1231,6 +1376,18 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       标记已发送
                     </button>
                   )}
+                  {!locked &&
+                    activeSlot.lastManualText &&
+                    activeSlot.lastManualText !== activeSlot.text && (
+                      <button
+                        type="button"
+                        className="text-button preview-edit-link"
+                        onClick={restoreLastManualDraft}
+                      >
+                        <RotateCcw size={14} />
+                        恢复最近手改版
+                      </button>
+                    )}
                   {!locked && feedbackKind === "after" && (
                     <details className="review-more preview-adjust-details">
                       <summary>
@@ -1313,6 +1470,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       onChange={(e) =>
                         updateActiveSlot({
                           text: e.target.value,
+                          lastManualText: e.target.value,
                           status: activeSlot.status === "已发送" ? "已发送" : "待发送",
                           copiedAt: null,
                         })
@@ -1340,55 +1498,43 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                         <RotateCcw size={15} />
                         重新生成
                       </button>
+                      {activeSlot.lastManualText &&
+                        activeSlot.lastManualText !== activeSlot.text && (
+                          <button
+                            type="button"
+                            onClick={restoreLastManualDraft}
+                          >
+                            <RotateCcw size={15} />
+                            恢复最近手改版
+                          </button>
+                        )}
                     </div>
                     {feedbackKind === "after" && (
-                      <>
-                        <RefineBar
-                          disabled={locked || !activeSlot.text.trim()}
-                          draftText={activeSlot.text}
-                          onRefine={refineTutoring}
-                        />
-                        {pendingProposal && (
-                          <RefineProposalBox
-                            proposal={pendingProposal}
-                            onApply={applyTutoringProposal}
-                            onReject={rejectTutoringProposal}
-                          />
-                        )}
-                      </>
+                      <RefineBar
+                        disabled={locked || !activeSlot.text.trim()}
+                        draftText={activeSlot.text}
+                        onRefine={refineTutoring}
+                      />
+                    )}
+                    {pendingProposal && (
+                      <RefineProposalBox
+                        proposal={pendingProposal}
+                        onApply={applyTutoringProposal}
+                        onReject={rejectTutoringProposal}
+                      />
                     )}
                     <div className="draft-options">
                       <label>
                         篇幅
                         <select
+                          aria-label="家教篇幅"
                           value={data.settings.length}
-                          onChange={(e) => {
-                            const nextLen = e.target.value as "简短" | "详细";
-                            const text = buildTextForKind(
-                              activeStudent,
-                              activeLesson,
-                              feedbackKind,
-                              data.settings.style,
-                              nextLen,
-                              data.settings.emoji,
-                              !!data.settings.sectionIcons,
-                            );
-                            const now = new Date().toISOString();
-                            persist({
-                              ...data,
-                              settings: { ...data.settings, length: nextLen },
-                              lessons: data.lessons.map((l) =>
-                                l.id === activeLesson.id
-                                  ? patchTutoringSlot(
-                                      l,
-                                      feedbackKind,
-                                      { text, copiedAt: null },
-                                      now,
-                                    )
-                                  : l,
-                              ),
-                            });
-                          }}
+                          onChange={(e) =>
+                            applySettingChangeWithDraftGuard(
+                              { length: e.target.value as "简短" | "详细" },
+                              "篇幅",
+                            )
+                          }
                         >
                           <option value="详细">详细温暖版（推荐）</option>
                           <option value="简短">精简版</option>
@@ -1397,34 +1543,14 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       <label>
                         语气
                         <select
+                          aria-label="家教语气"
                           value={data.settings.style}
-                          onChange={(e) => {
-                            const nextStyle = e.target.value as Style;
-                            const text = buildTextForKind(
-                              activeStudent,
-                              activeLesson,
-                              feedbackKind,
-                              nextStyle,
-                              data.settings.length,
-                              data.settings.emoji,
-                              !!data.settings.sectionIcons,
-                            );
-                            const now = new Date().toISOString();
-                            persist({
-                              ...data,
-                              settings: { ...data.settings, style: nextStyle },
-                              lessons: data.lessons.map((l) =>
-                                l.id === activeLesson.id
-                                  ? patchTutoringSlot(
-                                      l,
-                                      feedbackKind,
-                                      { text, copiedAt: null },
-                                      now,
-                                    )
-                                  : l,
-                              ),
-                            });
-                          }}
+                          onChange={(e) =>
+                            applySettingChangeWithDraftGuard(
+                              { style: e.target.value as Style },
+                              "语气",
+                            )
+                          }
                         >
                           <option value="自然亲切">自然亲切</option>
                           <option value="温和鼓励">温和鼓励</option>
@@ -1459,37 +1585,12 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       <input
                         type="checkbox"
                         checked={data.settings.emoji}
-                        onChange={(e) => {
-                          const nextEmoji = e.target.checked;
-                          const now = new Date().toISOString();
-                          const nextLessons = data.lessons.map((l) => {
-                            if (l.id !== activeLesson.id) return l;
-                            const slot = readTutoringSlot(l, feedbackKind);
-                            if (!slot.text.trim()) return l;
-                            return patchTutoringSlot(
-                              l,
-                              feedbackKind,
-                              {
-                                text: buildTextForKind(
-                                  activeStudent,
-                                  l,
-                                  feedbackKind,
-                                  data.settings.style,
-                                  data.settings.length,
-                                  nextEmoji,
-                                  !!data.settings.sectionIcons,
-                                ),
-                                copiedAt: null,
-                              },
-                              now,
-                            );
-                          });
-                          persist({
-                            ...data,
-                            settings: { ...data.settings, emoji: nextEmoji },
-                            lessons: nextLessons,
-                          });
-                        }}
+                        onChange={(e) =>
+                          applySettingChangeWithDraftGuard(
+                            { emoji: e.target.checked },
+                            "表情",
+                          )
+                        }
                       />
                     </label>
                   </div>
@@ -1606,10 +1707,10 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
     <div className="page tutoring-page">
       <div className="page-title">
         <h1>家教工作台</h1>
-        <span className="draft-source-pill">独立 Demo · 未同步 GitHub</span>
+        <span className="draft-source-pill">家教记录保存在本机</span>
       </div>
       <p className="xiaofu-intro">
-        支持单节多科辅导、第 X 次辅导标题与生活关怀提醒；备课备忘与剩余课时仅自己可见
+        单节多科辅导、课前/课后分槽保存与独立课时登记；与晚托数据物理隔离，备课备忘与剩余课时仅自己可见
       </p>
 
       <div className="xiaofu-stats" aria-label="家教概览">
@@ -1654,15 +1755,82 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
         <button onClick={exportBackup}>
           <span>
             <Download size={15} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-            导出备份 JSON
+            导出家教备份 JSON
           </span>
           <ChevronRight size={15} />
         </button>
+        <button
+          disabled={readOnly}
+          onClick={() => importInputRef.current?.click()}
+        >
+          <span>
+            <Upload size={15} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+            导入家教备份
+          </span>
+          <ChevronRight size={15} />
+        </button>
+        <input
+          ref={importInputRef}
+          type="file"
+          accept=".json,application/json"
+          aria-label="选择家教备份文件"
+          style={{ display: "none" }}
+          onChange={(e) => void handleImportFile(e.target.files?.[0])}
+        />
       </div>
+
+      {importError && (
+        <div className="save-error" role="alert">
+          <span>{importError}</span>
+          <button type="button" onClick={() => setImportError("")}>
+            关闭
+          </button>
+        </div>
+      )}
+
+      {importPreview && (
+        <section className="surface tutoring-import-preview" role="region" aria-label="家教备份导入预览">
+          <h2>家教备份导入预览</h2>
+          <p className="muted">
+            备份共含 {importPreview.studentsCount} 位学员、{importPreview.lessonsCount} 节课次。
+            本次将新增 <b>{importPreview.newStudents}</b> 位学员、<b>{importPreview.newLessons}</b> 节课次
+            {importPreview.matchedStudents > 0 ? `（匹配已有学员 ${importPreview.matchedStudents} 位）` : ""}。
+          </p>
+          {importPreview.skippedLessons > 0 && (
+            <div className="note-split-ambiguous">
+              <strong>
+                已自动保护 {importPreview.skippedLessons} 条已存在课次（将跳过，不覆盖原记录）：
+              </strong>
+              <ul>
+                {importPreview.conflicts.slice(0, 6).map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="note-split-actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={importPreview.newStudents === 0 && importPreview.newLessons === 0}
+              onClick={confirmTutoringImport}
+            >
+              确认导入家教备份
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setImportPreview(null)}
+            >
+              取消
+            </button>
+          </div>
+        </section>
+      )}
 
       {addingStudent && (
         <section className="surface tutoring-add-card">
-          <h2>新增家教学员（Demo 虚构测试）</h2>
+          <h2>新增家教学员</h2>
           <div className="tutoring-meta-grid">
             <label className="subject-status-label">
               学员姓名

@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: after-school-desk
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: HOST=0.0.0.0 node server/index.mjs
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: AI_ACCESS_TOKEN
+        generateValue: true

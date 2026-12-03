@@ -562,14 +562,17 @@ export function WeeklyPage() {
   };
   return (
     <div className="page weekly-page">
-      <div className="page-title">
-        <h1>每周成长反馈</h1>
-        <span>家长文案</span>
+      <div className="page-title weekly-head">
+        <h1>每周反馈</h1>
+        <span className="weekly-source-badge">
+          本周有效记录 {sources.length} 天
+        </span>
       </div>
-      <div className="surface weekly-controls">
-        <label className="value-row">
-          <span>学生</span>
+
+      <section className="surface weekly-compact-bar">
+        <div className="weekly-bar-row">
           <select
+            className="weekly-student-select"
             aria-label="周反馈学生"
             disabled={busy}
             value={studentId}
@@ -582,81 +585,68 @@ export function WeeklyPage() {
               </option>
             ))}
           </select>
-        </label>
-        <label className="value-row">
-          <span>选择本周任一天</span>
-          <input
-            aria-label="周反馈日期"
-            type="date"
-            disabled={busy}
-            value={when}
-            onChange={(e) =>
-              e.target.value && select(studentId, e.target.value)
-            }
-          />
-        </label>
-        <div className="week-controls">
-          <button
-            aria-label="上一周"
-            disabled={busy}
-            onClick={() => select(studentId, addDays(range.start, -7))}
-          >
-            <ChevronLeft size={17} />
-          </button>
-          <span>
-            {range.start} — {range.end}
-          </span>
-          <button
-            aria-label="下一周"
-            disabled={busy}
-            onClick={() => select(studentId, addDays(range.start, 7))}
-          >
-            <ChevronRight size={17} />
-          </button>
+
+          <div className="week-controls weekly-range-pill">
+            <button
+              type="button"
+              aria-label="上一周"
+              disabled={busy}
+              onClick={() => select(studentId, addDays(range.start, -7))}
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <label className="weekly-date-trigger" title="点击切换任意日期所在周">
+              <span>
+                {range.start} — {range.end}
+              </span>
+              <input
+                aria-label="周反馈日期"
+                type="date"
+                disabled={busy}
+                value={when}
+                onChange={(e) =>
+                  e.target.value && select(studentId, e.target.value)
+                }
+              />
+            </label>
+            <button
+              type="button"
+              aria-label="下一周"
+              disabled={busy}
+              onClick={() => select(studentId, addDays(range.start, 7))}
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
         </div>
-        <p className="muted">周一至周日 · 中国时间（Asia/Shanghai）</p>
-      </div>
-      <TeacherConnection />
-      <section className="surface source-panel">
-        <h2>本周有效日反馈 {sources.length} 天</h2>
-        <p className="muted">
-          只读取当前学生的晚托记录，不使用内部积分推断行为。
-        </p>
-        <details>
-          <summary>查看实际来源</summary>
-          {sources.map((s) => (
-            <div className="weekly-source" key={s.id}>
-              <b>{s.date}</b>
-              <p>{s.record.event || s.content || "结构化观察记录"}</p>
-              <small>来源 ID：{s.id}</small>
+
+        <details className="weekly-source-inline">
+          <summary>
+            <span>
+              {sources.length === 0
+                ? "暂无足够记录。只有积分或空白记录不能生成周报。"
+                : sources.length === 1
+                  ? "仅 1 天有效记录（有限事实总结）· 查看来源"
+                  : `依据本周 ${sources.length} 天晚托记录生成（不含内部积分）· 查看来源`}
+            </span>
+          </summary>
+          {sources.length > 0 && (
+            <div className="weekly-source-list">
+              {sources.map((s) => (
+                <div className="weekly-source" key={s.id}>
+                  <b>{s.date}</b>
+                  <p>{s.record.event || s.content || "结构化观察记录"}</p>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
         </details>
-        {!sources.length && (
-          <p className="inline-error">
-            暂无足够记录。只有积分或空白记录不能生成周报。
-          </p>
-        )}
-        {sources.length === 1 && (
-          <p className="private-note">
-            仅有一天有效记录，只能生成有限事实总结，不能判断周趋势。
-          </p>
-        )}
       </section>
-      <section className="surface weekly-editor">
-        <label className="form-label">
-          老师本周补充备注（不填内部评分）
-          <textarea
-            aria-label="周总结备注"
-            maxLength={2000}
-            value={remark}
-            onChange={(e) => setRemark(e.target.value)}
-            disabled={busy}
-          />
-        </label>
-        <div className="draft-options">
-          <label>
-            语气
+
+      <section className="surface weekly-editor weekly-main-card">
+        <div className="weekly-toolbar">
+          <label className="weekly-tone-field">
+            <span>语气</span>
             <select
               aria-label="周反馈语气"
               value={style}
@@ -668,7 +658,7 @@ export function WeeklyPage() {
               <option value="温和鼓励">温和鼓励</option>
             </select>
           </label>
-          <label>
+          <label className="weekly-emoji-toggle">
             <input
               type="checkbox"
               aria-label="周反馈Emoji"
@@ -676,45 +666,31 @@ export function WeeklyPage() {
               onChange={(e) => setEmoji(e.target.checked)}
               disabled={busy}
             />
-            1个表情
+            <span>1个表情</span>
           </label>
+          <button
+            type="button"
+            className="primary weekly-gen-btn"
+            onClick={generate}
+            disabled={!sources.length || busy || readOnly}
+          >
+            {busy ? "生成中…" : text ? "重新生成草稿" : "生成本周反馈"}
+          </button>
         </div>
-        <label className="form-label">
-          生成方式
-          <select
-            aria-label="周反馈生成方式"
-            value={method}
+
+        <label className="weekly-remark-field">
+          <span className="muted">补充备注（可选，不填评分/排名）</span>
+          <textarea
+            aria-label="周总结备注"
+            rows={2}
+            placeholder="例如：本周口算速度稳了一些，下周继续练应用题读题"
+            maxLength={2000}
+            value={remark}
+            onChange={(e) => setRemark(e.target.value)}
             disabled={busy}
-            onChange={(e) => setMethod(e.target.value as "tryAI" | "rules")}
-          >
-            <option value="tryAI">尝试既有 AI，不可用时降级</option>
-            <option value="rules">只用规则模板（非AI）</option>
-          </select>
+          />
         </label>
-        <button
-          className="primary wide"
-          onClick={generate}
-          disabled={!sources.length || busy || readOnly}
-        >
-          {busy ? "生成中…" : text ? "重新生成草稿" : "生成本周反馈"}
-        </button>
-        {mode && (
-          <p className="generation-method">
-            {mode === "ai"
-              ? "AI生成草稿 · 请人工核对"
-              : "规则模板生成（非AI） · 请人工核对"}
-          </p>
-        )}
-        {draft && (
-          <p
-            className={cacheError ? "inline-error" : "draft-cache-status"}
-            role="status"
-          >
-            {cacheError
-              ? "草稿暂存失败，请先保存或复制备份。"
-              : "草稿已暂存在本标签页，刷新可恢复；尚未归档，关闭标签页后不保留。"}
-          </p>
-        )}
+
         {stale && (
           <p className="inline-error" role="alert">
             原始日反馈已修改，当前周反馈可能过期。已保存版本未被覆盖。
@@ -727,15 +703,46 @@ export function WeeklyPage() {
               重新登录工作台
             </a>
           </div>
-        ) : error && (
-          <p className="inline-error" role="alert">
-            {error}
+        ) : (
+          error && (
+            <p className="inline-error" role="alert">
+              {error}
+            </p>
+          )
+        )}
+
+        <div className="weekly-draft-head">
+          <div className="weekly-draft-meta">
+            <strong>家长周反馈文案</strong>
+            {mode && (
+              <span className="draft-source-pill">
+                {mode === "ai"
+                  ? "AI生成草稿 · 请人工核对"
+                  : "规则模板生成（非AI） · 请人工核对"}
+              </span>
+            )}
+            {saved && !draft && (
+              <span className="draft-source-pill is-saved">已保存</span>
+            )}
+          </div>
+          <span className="muted">{text.length} 字</span>
+        </div>
+
+        {draft && (
+          <p
+            className={cacheError ? "inline-error" : "weekly-cache-hint"}
+            role="status"
+          >
+            {cacheError
+              ? "草稿暂存失败，请先保存或复制备份。"
+              : "草稿已暂存（刷新可恢复，保存后归档）"}
           </p>
         )}
+
         <textarea
-          className="feedback-text"
+          className="feedback-text weekly-textarea"
           aria-label="周反馈文案"
-          placeholder="生成后可编辑；也可以查看该周已保存的版本。"
+          placeholder="点击上方「生成本周反馈」后可直接微调编辑"
           disabled={readOnly || busy || (!draft && !saved)}
           value={text}
           onChange={(e) => {
@@ -756,10 +763,8 @@ export function WeeklyPage() {
             setReviewed(false);
           }}
         />
-        <p className="muted">
-          {text.length} 字 · 建议150—250字，事实不足时不强行凑字数。
-        </p>
-        <label className="check-label">
+
+        <label className="check-label weekly-review-check">
           <input
             type="checkbox"
             aria-label="已核对周反馈事实"
@@ -767,10 +772,12 @@ export function WeeklyPage() {
             disabled={busy || !text || stale}
             onChange={(e) => setReviewed(e.target.checked)}
           />
-          我已核对来源事实，文案可发给家长
+          <span>我已核对来源事实，文案可发给家长</span>
         </label>
+
         <div className="weekly-save-actions">
           <button
+            type="button"
             className="secondary"
             disabled={!text || busy || !reviewed || stale}
             onClick={saveWeekly}
@@ -778,6 +785,7 @@ export function WeeklyPage() {
             保存周反馈
           </button>
           <button
+            type="button"
             className="primary"
             disabled={!text || busy || !reviewed || stale}
             onClick={copy}
@@ -786,26 +794,49 @@ export function WeeklyPage() {
             复制到微信
           </button>
         </div>
-        {draft && saved && (
-          <button
-            className="text-button centered"
-            onClick={() => {
-              if (confirm("放弃当前未保存草稿，恢复已保存版本？")) {
-                setDraft(null);
-                setReviewed(false);
-              }
-            }}
-          >
-            恢复已保存的人工版本
-          </button>
-        )}
-        {saved && (
-          <p className="muted">
-            已保存版本：{new Date(saved.updatedAt).toLocaleString("zh-CN")} ·{" "}
-            {saved.method === "ai" ? "AI来源" : "规则模板来源"}
-          </p>
-        )}
+
+        <div className="weekly-footer-meta">
+          {draft && saved && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => {
+                if (confirm("放弃当前未保存草稿，恢复已保存版本？")) {
+                  setDraft(null);
+                  setReviewed(false);
+                }
+              }}
+            >
+              恢复已保存的人工版本
+            </button>
+          )}
+          {saved && (
+            <span className="muted">
+              已存：{new Date(saved.updatedAt).toLocaleString("zh-CN")} ·{" "}
+              {saved.method === "ai" ? "AI" : "模板"}
+            </span>
+          )}
+        </div>
+
+        <details className="weekly-advanced">
+          <summary>高级选项（生成方式）</summary>
+          <div className="weekly-advanced-body">
+            <label className="form-label">
+              生成方式
+              <select
+                aria-label="周反馈生成方式"
+                value={method}
+                disabled={busy}
+                onChange={(e) => setMethod(e.target.value as "tryAI" | "rules")}
+              >
+                <option value="tryAI">尝试既有 AI，不可用时降级</option>
+                <option value="rules">只用规则模板（非AI）</option>
+              </select>
+            </label>
+          </div>
+        </details>
       </section>
+      <TeacherConnection />
       <p className="footnote">不会自动向家长发送，不包含积分、分数或排名。</p>
     </div>
   );

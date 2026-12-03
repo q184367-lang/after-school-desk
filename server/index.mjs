@@ -17,8 +17,8 @@ import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
 const isLoopback = (req) =>
   process.env.LOCAL_AUTO_AUTH === "true" &&
-  req.hostname === "127.0.0.1" &&
-  ["127.0.0.1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
+  ["127.0.0.1", "localhost"].includes(req.hostname) &&
+  ["127.0.0.1", "::ffff:127.0.0.1", "::1"].includes(req.socket.remoteAddress);
 function localSessionAuthorized(req, token) {
   if (
     !isLoopback(req) ||

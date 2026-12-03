@@ -1,5 +1,9 @@
 import { CLIENT_AI_TIMEOUT_MS } from "./ai-budget";
 import { checkSiteSession } from "./site-session";
+import {
+  getDirectSessionProvider,
+  requestDirectSessionDailyAI,
+} from "./ai-providers";
 export { CLIENT_AI_TIMEOUT_MS };
 export const AI_CONFIG_PROBLEM = "AI 配置有问题，请联系维护人员。";
 const messages: Record<string, string> = {
@@ -39,6 +43,9 @@ export async function requestDailyAI(
       },
     };
   })();
+  if (!token && getDirectSessionProvider()) {
+    return requestDirectSessionDailyAI(sanitizedBody, signal);
+  }
   let response: Response;
   try {
     response = await fetch("/api/polish", {

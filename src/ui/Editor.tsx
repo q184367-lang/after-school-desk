@@ -784,11 +784,12 @@ export function Editor({
                         <span aria-hidden="true">🎙️ </span>一句话语音速记
                       </label>
                       <small className="muted">
-                        写明「语文/数学/英语」后可先拆科预览，含糊句留在速记待确认
+                        支持手机输入法语音 / Win+H 听写；说出「语文/数学/英语」后自动提示拆科
                       </small>
                     </div>
                     <VoiceMicButton
                       label="一句话语音速记"
+                      targetId="event"
                       disabled={locked || busy || readOnly}
                       contextKey={`${f.studentId}:${f.date}:${f.updatedAt}`}
                       onTranscript={(spoken) =>
@@ -803,42 +804,55 @@ export function Editor({
                   <textarea
                     id="event"
                     aria-label="具体事件"
-                    placeholder="直接点右侧录音或输入，例如：语文作业已完成，数学基本完成第3题漏看条件提醒后已订正，英语作业留在学校……"
+                    inputMode="text"
+                    enterKeyHint="done"
+                    placeholder="点「输入法语音」直接用手机键盘🎤或 Win+H 说话，例如：语文作业已完成，数学基本完成第3题漏看条件提醒后已订正，英语作业留在学校……"
                     value={f.record.event}
                     onChange={(e) => {
                       setSplitPreview(null);
                       updateRecord({ ...f.record, event: e.target.value });
                     }}
                   />
-                  {(f.record.event.trim() || recordBeforeSplit) && !locked && (
-                    <div className="note-split-trigger-row">
-                      {f.record.event.trim() && (
-                        <button
-                          type="button"
-                          className="choice note-split-btn"
-                          onClick={() =>
-                            setSplitPreview(splitAfterSchoolNote(f.record.event))
-                          }
-                        >
-                          拆科预览（显式科目词）
-                        </button>
-                      )}
-                      {recordBeforeSplit && (
-                        <button
-                          type="button"
-                          className="text-button"
-                          onClick={() => {
-                            updateRecord(recordBeforeSplit);
-                            setRecordBeforeSplit(null);
-                            setSplitPreview(null);
-                            notify("已撤销上次拆科");
-                          }}
-                        >
-                          撤销上次拆科
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  {(() => {
+                    const detected =
+                      f.record.event.trim() && !locked
+                        ? splitAfterSchoolNote(f.record.event)
+                        : null;
+                    const detectedCount = detected?.candidates.length || 0;
+                    if (!f.record.event.trim() && !recordBeforeSplit) return null;
+                    if (locked) return null;
+                    return (
+                      <div className="note-split-trigger-row">
+                        {f.record.event.trim() && (
+                          <button
+                            type="button"
+                            className={`choice note-split-btn ${detectedCount > 0 && !splitPreview ? "has-detected" : ""}`}
+                            onClick={() =>
+                              setSplitPreview(detected || splitAfterSchoolNote(f.record.event))
+                            }
+                          >
+                            {detectedCount > 0
+                              ? `检测到 ${detectedCount} 条分科速记 · 一键拆科确认`
+                              : "拆科预览（显式科目词）"}
+                          </button>
+                        )}
+                        {recordBeforeSplit && (
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => {
+                              updateRecord(recordBeforeSplit);
+                              setRecordBeforeSplit(null);
+                              setSplitPreview(null);
+                              notify("已撤销上次拆科");
+                            }}
+                          >
+                            撤销上次拆科
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {splitPreview && !locked && (
                     <NoteSplitPanel
                       candidates={splitPreview.candidates.map((c) => ({
