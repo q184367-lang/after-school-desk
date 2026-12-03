@@ -43,7 +43,7 @@ export async function requestDailyAI(
       },
     };
   })();
-  if (!token && getDirectSessionProvider()) {
+  if (getDirectSessionProvider()) {
     return requestDirectSessionDailyAI(sanitizedBody, signal);
   }
   let response: Response;
@@ -71,7 +71,7 @@ export async function requestDailyAI(
   if (response.status === 401)
     throw Error("本机服务需要验证，请刷新页面或输入服务访问口令");
   if ([404, 405].includes(response.status))
-    throw Error("AI 接口尚未上线，请联系维护人员");
+    throw Error("AI 接口尚未上线，请先点击「连接 AI 服务」配置模型，或联系维护人员");
   if (response.status === 429) throw Error("操作较频繁，请稍后重试");
   if (!response.headers.get("Content-Type")?.includes("application/json"))
     throw Error(

@@ -707,52 +707,6 @@
   white-space: nowrap;
 }
 
-.voice-wave {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 14px;
-}
-
-.voice-wave i {
-  display: block;
-  width: 2px;
-  height: 6px;
-  border-radius: 2px;
-  background: var(--blue);
-  opacity: 0.55;
-}
-
-.voice-wave i:nth-child(2) {
-  height: 12px;
-}
-
-.voice-wave i:nth-child(3) {
-  height: 9px;
-}
-
-.voice-mic-wrap.is-recording .voice-wave i {
-  opacity: 1;
-  animation: voicePulse 0.7s ease-in-out infinite alternate;
-}
-
-.voice-mic-wrap.is-recording .voice-wave i:nth-child(2) {
-  animation-delay: 0.15s;
-}
-
-.voice-mic-wrap.is-recording .voice-wave i:nth-child(3) {
-  animation-delay: 0.3s;
-}
-
-@keyframes voicePulse {
-  from {
-    transform: scaleY(0.45);
-  }
-  to {
-    transform: scaleY(1.25);
-  }
-}
-
 .voice-mic-btn {
   display: inline-flex;
   align-items: center;
@@ -761,11 +715,12 @@
   min-height: 34px;
   padding: 0 12px;
   border-radius: 999px;
+  border: 1px solid transparent;
   font-size: 12.5px;
   font-weight: 600;
   background: var(--blue);
   color: #ffffff;
-  transition: background 0.15s ease, transform 0.1s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
 }
 
 .voice-mic-btn.is-compact {
@@ -776,12 +731,6 @@
   background: color-mix(in srgb, var(--blue) 12%, var(--surface));
   color: var(--blue);
   border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
-}
-
-.voice-mic-btn.is-recording {
-  background: #dc2626 !important;
-  color: #ffffff !important;
-  border-color: #dc2626 !important;
 }
 
 /* WeChat Message Bubble Preview */
@@ -2699,12 +2648,6 @@
 }
 
 /* Local IME Voice Button & Detected Split CTA */
-.voice-btn-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .voice-ime-btn.is-ime-active {
   background: color-mix(in srgb, var(--blue) 14%, var(--surface));
   border-color: var(--blue);
@@ -2742,6 +2685,31 @@
   margin: 0;
   font-size: 13.5px;
   line-height: 1.6;
+}
+
+.inline-ai-connect-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: var(--secondary);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.inline-ai-connect-hint button {
+  font-weight: 600;
+  color: var(--blue);
+  white-space: nowrap;
+}
+
+.review-more .controls-hint {
+  color: var(--danger, #b42318);
+  font-weight: 500;
 }
 
 

@@ -109,6 +109,7 @@ export function Editor({
     readOnly,
     aiOnline,
     aiAccessToken,
+    openAiConfig,
   } = useWorkbench();
   const [mobileInlineEdit, setMobileInlineEdit] = useState(false);
   const [pendingProposal, setPendingProposal] = useState<RefineProposal | null>(
@@ -652,6 +653,12 @@ export function Editor({
       flight.current = false;
     }
   };
+  useEffect(() => {
+    if (aiOnline) {
+      setAiError(null);
+      setBanner("");
+    }
+  }, [aiOnline]);
   const needsSignIn = aiError instanceof SiteSessionExpired;
   const recoveryNote =
     lastAiAction !== "generate" || (needsSignIn && f.text && !stale)
@@ -685,6 +692,16 @@ export function Editor({
                   : lastAiAction === "polish"
                     ? "润色"
                     : "生成"}
+            </button>
+          )}
+          {aiOnline === false && openAiConfig && (
+            <button type="button" onClick={openAiConfig}>
+              连接 AI 服务
+            </button>
+          )}
+          {aiOnline !== false && banner === AI_CONFIG_PROBLEM && openAiConfig && (
+            <button type="button" onClick={openAiConfig}>
+              检查 AI 配置
             </button>
           )}
         </div>
@@ -781,17 +798,15 @@ export function Editor({
                   <div className="quick-voice-head">
                     <div>
                       <label htmlFor="event">
-                        <span aria-hidden="true">🎙️ </span>一句话语音速记
+                        <span aria-hidden="true">🎙️ </span>一句话速记
                       </label>
-                      <small className="muted">
-                        支持手机输入法语音 / Win+H 听写；说出「语文/数学/英语」后自动提示拆科
-                      </small>
+                      <small className="muted">说清科目名可自动拆科</small>
                     </div>
                     <VoiceMicButton
                       label="一句话语音速记"
                       targetId="event"
                       disabled={locked || busy || readOnly}
-                      contextKey={`${f.studentId}:${f.date}:${f.updatedAt}`}
+                      contextKey={`${f.studentId}:${f.date}`}
                       onTranscript={(spoken) =>
                         updateRecord({
                           ...f.record,
@@ -806,7 +821,7 @@ export function Editor({
                     aria-label="具体事件"
                     inputMode="text"
                     enterKeyHint="done"
-                    placeholder="点「输入法语音」直接用手机键盘🎤或 Win+H 说话，例如：语文作业已完成，数学基本完成第3题漏看条件提醒后已订正，英语作业留在学校……"
+                    placeholder="例如：语文已完成，数学第3题漏条件已订正…"
                     value={f.record.event}
                     onChange={(e) => {
                       setSplitPreview(null);
@@ -893,7 +908,7 @@ export function Editor({
                   record={f.record}
                   onChange={updateRecord}
                   onNotify={notify}
-                  contextKey={`${f.studentId}:${f.date}:${f.updatedAt}`}
+                  contextKey={`${f.studentId}:${f.date}`}
                 />
                 <section className="daily-behaviour">
                   <h2>今日表现</h2>
@@ -1113,6 +1128,9 @@ export function Editor({
             canMoveNext={index < roster.length - 1}
             nextPending={nextPending}
             proposal={pendingProposal}
+            aiOnline={aiOnline}
+            aiNotice={banner || aiError?.message || ""}
+            openAiConfig={openAiConfig}
             onEditText={(text) => {
               setPendingProposal(null);
               editText(text);
@@ -1196,8 +1214,26 @@ export function Editor({
                   <ChevronDown size={16} />
                 </summary>
                 <div className="feedback-controls">
+                  {aiOnline === false && openAiConfig && (
+                    <div className="inline-ai-connect-hint">
+                      <span>未连接 AI（润色需先连接服务商）</span>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={openAiConfig}
+                      >
+                        去连接 AI
+                      </button>
+                    </div>
+                  )}
+                  {(banner || aiError) && (
+                    <p className="controls-hint" role="status">
+                      {banner || aiError?.message}
+                    </p>
+                  )}
                   <div className="draft-actions primary-tools">
                     <button
+                      type="button"
                       className="ai-polish-action"
                       onClick={() => void polish()}
                       disabled={busy || !f.text.trim()}
@@ -1205,11 +1241,12 @@ export function Editor({
                       <Sparkles size={15} />
                       {busy ? "处理中…" : "AI 润色"}
                     </button>
-                    <button onClick={generateTemplate}>
+                    <button type="button" onClick={generateTemplate}>
                       <RotateCcw size={15} />
                       换个说法
                     </button>
                     <button
+                      type="button"
                       disabled={
                         !f.teacherDraft?.text || f.teacherDraft.text === f.text
                       }
@@ -1271,6 +1308,7 @@ export function Editor({
                   <button
                     type="button"
                     className="secondary wide"
+                    disabled={busy || !f.text.trim()}
                     onClick={() => void polish("restyle")}
                   >
                     AI 应用语气与篇幅
@@ -1321,12 +1359,14 @@ export function Editor({
                   </label>
                   <div className="draft-actions">
                     <button
+                      type="button"
                       disabled={stale || !f.text}
                       onClick={() => editText(compactFeedback(f.text), false)}
                     >
                       一键精简
                     </button>
                     <button
+                      type="button"
                       disabled={stale || !f.text}
                       onClick={() =>
                         editText(

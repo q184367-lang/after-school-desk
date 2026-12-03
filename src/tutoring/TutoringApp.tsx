@@ -799,17 +799,15 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                     <div className="quick-voice-head">
                       <div>
                         <label htmlFor="tutoring-quick-note">
-                          <span aria-hidden="true">🎙️ </span>一句话语音速记（选填）
+                          <span aria-hidden="true">🎙️ </span>一句话速记（选填）
                         </label>
-                        <small className="muted">
-                          口述整节课亮点与提醒，不填细项也能直接出稿
-                        </small>
+                        <small className="muted">说清科目名可自动拆科</small>
                       </div>
                       <VoiceMicButton
                         label="语音速记本节辅导"
                         targetId="tutoring-quick-note"
                         disabled={locked}
-                        contextKey={`${activeLesson.id}:${activeLesson.sessionNumber}:${activeLesson.date}:${activeLesson.updatedAt}`}
+                        contextKey={`${activeLesson.id}:${activeLesson.sessionNumber}:${activeLesson.date}`}
                         onTranscript={(chunk) =>
                           updateLesson({
                             quickNote: appendVoiceTranscript(
@@ -825,7 +823,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                       id="tutoring-quick-note"
                       inputMode="text"
                       enterKeyHint="done"
-                      placeholder="点「输入法语音」用手机键盘🎤或 Win+H 说话，例如：语文阅读理解能独立找线索但表达需加强；英语听写U5单词已掌握……"
+                      placeholder="例如：语文阅读会找线索，英语单词已掌握…"
                       value={activeLesson.quickNote || ""}
                       onChange={(e) => {
                         setSplitPreview(null);
@@ -1121,7 +1119,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                               disabled={locked}
                               compact
                               showHint
-                              contextKey={`${activeLesson.id}:${activeLesson.sessionNumber}:${activeLesson.date}:${activeLesson.updatedAt}`}
+                              contextKey={`${activeLesson.id}:${activeLesson.sessionNumber}:${activeLesson.date}`}
                               onTranscript={(chunk) =>
                                 updateSubjectEntry(focusedEntry.subject, {
                                   detail: appendVoiceTranscript(
@@ -1158,7 +1156,7 @@ export function TutoringApp({ notify }: { notify: (msg: string) => void }) {
                               disabled={locked}
                               compact
                               showHint
-                              contextKey={`${activeLesson.id}:${activeLesson.sessionNumber}:${activeLesson.date}:${activeLesson.updatedAt}`}
+                              contextKey={`${activeLesson.id}:${activeLesson.sessionNumber}:${activeLesson.date}`}
                               onTranscript={(chunk) =>
                                 updateSubjectEntry(focusedEntry.subject, {
                                   advice: appendVoiceTranscript(

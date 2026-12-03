@@ -1,6 +1,7 @@
 // @ts-expect-error Shared JS fact-check module (browser & Node compatible)
-import { dailyFeedbackIssue, normalizeSubjectHeadings } from "../server/fact-check.mjs";
+import { dailyFeedbackIssue, dailyWordingHints, missingDailyFacts, normalizeSubjectHeadings } from "../server/fact-check.mjs";
 import { createFeedback } from "./feedback";
+import { effectiveObservation } from "./subject-record";
 import { formatParentText } from "./text-format";
 import {
   mergeSegmentProposal,
@@ -753,7 +754,7 @@ export async function requestDirectSessionDailyAI(
   const length = input.length || "简短";
   const emoji = !!input.emoji;
   const draft = (input.feedback?.text || "").trim();
-  const record = input.feedback?.record || ({} as Observation);
+  const record = effectiveObservation(input.feedback?.record || ({} as Observation));
   const keepManualFallback = (reason: string, reviewNote?: string) => ({
     text: operation === "generate" ? buildSafeLocalFallback(input) : draft || buildSafeLocalFallback(input),
     fallback: true,
@@ -775,137 +776,230 @@ export async function requestDirectSessionDailyAI(
     input.targetSegmentIndex !== undefined && segments[input.targetSegmentIndex]
       ? segments[input.targetSegmentIndex]
       : "";
-
-  const systemPrompt = [
-    "你是晚托班老师的家长沟通反馈助手。请严格只根据老师提供的记录用自然中文撰写家长反馈。",
-    "硬性规则：",
-    "1. 绝不编造任何未记录的学科、作业完成状态、正确率百分比、题号、书写/专注/纪律评价或情绪判断。",
-    "2. 若记录中写着作业未完成/留在学校/基本完成，绝不可写成全部完成或已做完。",
-    "3. 不要使用 Markdown 符号（**、#、- 列表），不要使用装饰性表情，不要写空洞套话。",
-    `4. 称呼保持「${name}家长您好！」或老师原稿称呼，不得自行改成妈妈/爸爸。`,
-    `5. 语气：${style}；篇幅：${length}；叙事切入：${selectedAngle.name}（${selectedAngle.prompt}）。`,
-    stylePrefSummary ? `6. 风格偏好：${stylePrefSummary}` : "",
-    operation === "polish" || operation === "restyle"
-      ? "7. 本次任务是润色/改写现有草稿，保留原稿全部事实，仅优化语句衔接与语气。"
-      : operation === "refine" && targetSegmentText
-        ? `7. 本次只精修第 ${(input.targetSegmentIndex || 0) + 1} 段（targetSegmentText），仅输出修改后的该单段正文，严禁增删事实、题号、否定、提醒与未完成项。`
-        : "7. 本次任务是根据当日结构化记录生成发给家长的清晰反馈。",
-  ]
-    .filter(Boolean)
-    .join("\n");
-
-  const userPayload = {
-    studentName: name,
-    operation,
-    style,
-    length,
-    record,
-    ...(operation !== "generate" && draft ? { draft } : {}),
-    ...(input.instruction ? { refineInstruction: input.instruction } : {}),
-    ...(targetSegmentText
-      ? { targetSegmentIndex: input.targetSegmentIndex, targetSegmentText }
-      : {}),
-  };
+  const wordingHints: string[] = dailyWordingHints(record);
+  const requiredLearningNotes = Object.entries(record.subjectChecks || {})
+    .filter(([, check]) => check?.learningNote?.trim())
+    .map(([subject, check]) => ({
+      subject,
+      text: check.learningNote!.trim(),
+    }));
 
   const endpoint = resolveDirectEndpoint(session.apiType, session.baseUrl);
   const isAnthropic = session.apiType === "anthropic";
-  let response: Response;
-  try {
-    response = await fetch(endpoint, {
-      method: "POST",
-      redirect: "error",
-      headers: isAnthropic
-        ? {
-            "Content-Type": "application/json",
-            "x-api-key": session.apiKey,
-            "anthropic-version": "2023-06-01",
-            "anthropic-dangerous-direct-browser-access": "true",
-          }
-        : {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${session.apiKey}`,
-          },
-      body: JSON.stringify(
-        isAnthropic
+  const normalizeCompare = (value: string) =>
+    value.replace(/[\s，。！？、；：,.!?;:]/gu, "");
+  let lastIssue = "";
+  let missingFactsList: Array<{ label: string; wording: string }> = [];
+  let omitTemperature = false;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const systemPrompt = [
+      "你是晚托班老师的家长沟通反馈助手。请严格只根据老师提供的记录用自然中文撰写家长反馈。",
+      "硬性规则：",
+      "1. 全程面向家长汇报，用学生姓名或「孩子」，禁止用「你」称呼学生。",
+      "2. 绝不编造任何未记录的学科、作业完成状态、正确率百分比、题号或情绪判断；禁止自行添加原记录中未出现的「积极、主动、书写工整、遵守纪律、专注、进步」等评价词。",
+      "3. 若记录中写着作业未完成/留在学校/基本完成，绝不可写成全部完成或已做完。",
+      "4. 不要使用 Markdown 符号（**、#、- 列表），不要使用装饰性表情，不要写空洞套话。",
+      `5. 称呼保持「${name}家长您好！」或老师原稿称呼，不得自行改成妈妈/爸爸。`,
+      `6. 语气：${style}；篇幅：${length}；叙事切入：${selectedAngle.name}（${selectedAngle.prompt}）。`,
+      stylePrefSummary ? `7. 风格偏好：${stylePrefSummary}` : "",
+      wordingHints.length
+        ? `8. 必须保留以下已勾选事实表述（不可遗漏或擅自改写否定词）：${wordingHints.join("、")}。`
+        : "",
+      requiredLearningNotes.length
+        ? "8b. requiredLearningNotes 中的老师原句必须原字保留（不要改换语序、拆词或省略）。"
+        : "",
+      operation === "polish"
+        ? "9. 本次任务是润色现有草稿（draft）：在100%保留原稿全部事实的前提下，让语气更自然流畅、衔接更顺滑，不要原封不动照抄原文。"
+        : operation === "restyle"
+          ? `9. 本次任务是按「${style} / ${length}」调整现有草稿（draft）的语气和篇幅：100%保留原稿全部事实，不可漏写或新增事实。`
+          : operation === "refine" && targetSegmentText
+            ? `9. 本次只精修第 ${(input.targetSegmentIndex || 0) + 1} 段（targetSegmentText），仅输出修改后的该单段正文，严禁增删事实、题号、否定、提醒与未完成项。`
+            : "9. 本次任务是根据当日结构化记录生成发给家长的清晰反馈。",
+      lastIssue === "missing_checked_fact" && missingFactsList.length
+        ? `上次改写遗漏了以下已记录事实，请务必原字或完整保留：${missingFactsList.map((m) => m.wording).join("；")}。`
+        : lastIssue === "same_as_draft"
+          ? "上次输出与原稿几乎完全一致，请在保留全部事实的前提下优化表达与衔接。"
+          : lastIssue
+            ? "上次输出未通过事实检查（可能添加了未记录的评价词如积极/主动/书写/专注，或改动了作业状态），请严格只保留已记录事实重写。"
+            : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const userPayload = {
+      studentName: name,
+      operation,
+      style,
+      length,
+      record,
+      wordingHints,
+      ...(requiredLearningNotes.length ? { requiredLearningNotes } : {}),
+      ...(operation !== "generate" && draft ? { draft } : {}),
+      ...(input.instruction ? { refineInstruction: input.instruction } : {}),
+      ...(targetSegmentText
+        ? { targetSegmentIndex: input.targetSegmentIndex, targetSegmentText }
+        : {}),
+      ...(missingFactsList.length ? { missingFacts: missingFactsList } : {}),
+    };
+
+    const temp = operation === "refine" ? 0.25 : operation === "polish" ? 0.45 : 0.35;
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        redirect: "error",
+        headers: isAnthropic
           ? {
-              model: session.apiModel,
-              max_tokens: 900,
-              temperature: operation === "refine" ? 0.25 : 0.35,
-              system: systemPrompt,
-              messages: [{ role: "user", content: JSON.stringify(userPayload) }],
+              "Content-Type": "application/json",
+              "x-api-key": session.apiKey,
+              "anthropic-version": "2023-06-01",
+              "anthropic-dangerous-direct-browser-access": "true",
             }
           : {
-              model: session.apiModel,
-              max_tokens: 900,
-              temperature: operation === "refine" ? 0.25 : 0.35,
-              messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: JSON.stringify(userPayload) },
-              ],
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${session.apiKey}`,
             },
-      ),
-      signal,
-    });
-  } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
-      throw Error("AI 请求超时，请稍后重试");
+        body: JSON.stringify(
+          isAnthropic
+            ? {
+                model: session.apiModel,
+                max_tokens: 900,
+                ...(!omitTemperature ? { temperature: temp } : {}),
+                system: systemPrompt,
+                messages: [{ role: "user", content: JSON.stringify(userPayload) }],
+              }
+            : {
+                model: session.apiModel,
+                max_tokens: 900,
+                ...(!omitTemperature ? { temperature: temp } : {}),
+                messages: [
+                  { role: "system", content: systemPrompt },
+                  { role: "user", content: JSON.stringify(userPayload) },
+                ],
+              },
+        ),
+        signal,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        throw Error("AI 请求超时，请稍后重试");
+      }
+      return keepManualFallback("NETWORK_ERROR", "连接 AI 服务失败，已切换本地安全模板/保留原稿");
     }
-    return keepManualFallback("NETWORK_ERROR", "连接 AI 服务失败，已切换本地安全模板/保留原稿");
-  }
 
-  if (!response.ok) {
-    if ([401, 403].includes(response.status)) {
-      return keepManualFallback("MODEL_AUTH_ERROR");
+    if (!response.ok) {
+      if ([401, 403].includes(response.status)) {
+        return keepManualFallback("MODEL_AUTH_ERROR");
+      }
+      if (attempt === 0 && response.status === 400 && !omitTemperature) {
+        omitTemperature = true;
+        continue;
+      }
+      if (attempt === 0 && ([408, 429].includes(response.status) || response.status >= 500)) {
+        continue;
+      }
+      return keepManualFallback("MODELS_UNAVAILABLE", "AI 暂不可用，已切换本地安全模板/保留原稿");
     }
-    return keepManualFallback("MODELS_UNAVAILABLE", "AI 暂不可用，已切换本地安全模板/保留原稿");
-  }
 
-  const data = await response.json().catch(() => null);
-  let text = isAnthropic
-    ? data?.content?.find((b: { type?: string; text?: string }) => b?.type === "text")?.text ??
-      data?.content?.[0]?.text
-    : data?.choices?.[0]?.message?.content;
+    const data = await response.json().catch(() => null);
+    let text = isAnthropic
+      ? data?.content?.find((b: { type?: string; text?: string }) => b?.type === "text")?.text ??
+        data?.content?.[0]?.text
+      : data?.choices?.[0]?.message?.content;
 
-  if (typeof text !== "string" || !text.trim() || text.length > 5000) {
-    return keepManualFallback("EMPTY_RESPONSE", "AI 未返回有效内容，已保留安全文案");
-  }
+    if (typeof text !== "string" || !text.trim() || text.length > 5000) {
+      if (attempt === 0) continue;
+      return keepManualFallback("EMPTY_RESPONSE", "AI 未返回有效内容，已保留安全文案");
+    }
 
-  if (targetSegmentText && draft && input.targetSegmentIndex !== undefined) {
-    text = mergeSegmentProposal(draft, input.targetSegmentIndex, text.trim());
-  }
-  text = formatParentText(normalizeSubjectHeadings(text), emoji);
+    if (targetSegmentText && draft && input.targetSegmentIndex !== undefined) {
+      text = mergeSegmentProposal(draft, input.targetSegmentIndex, text.trim());
+    }
+    text = formatParentText(normalizeSubjectHeadings(text), emoji);
 
-  if (operation === "refine" && draft) {
-    const recordNoteText = [
-      record.event || "",
-      ...Object.values(record.subjectChecks || {}).map((c) => c?.learningNote || ""),
-    ].join("\n");
-    const lockCheck = validateRefineProposal(
-      draft,
-      text,
-      recordNoteText,
-      input.targetSegmentIndex,
-    );
-    if (!lockCheck.ok) {
-      return keepManualFallback(
-        "FACT_CHECK_REJECTED",
-        lockCheck.reason || "精修输出未通过事实锁校验，已保留原稿",
+    if (operation === "refine" && draft) {
+      const recordNoteText = [
+        record.event || "",
+        ...Object.values(record.subjectChecks || {}).map((c) => c?.learningNote || ""),
+      ].join("\n");
+      const lockCheck = validateRefineProposal(
+        draft,
+        text,
+        recordNoteText,
+        input.targetSegmentIndex,
       );
+      if (!lockCheck.ok) {
+        lastIssue = "refine_fact_lock";
+        if (attempt === 0) continue;
+        return keepManualFallback(
+          "FACT_CHECK_REJECTED",
+          lockCheck.reason || "精修输出未通过事实锁校验，已保留原稿",
+        );
+      }
+    }
+
+    const issue = dailyFeedbackIssue(text, name, record);
+    if (!issue) {
+      if (
+        (operation === "polish" || operation === "restyle") &&
+        draft &&
+        normalizeCompare(text) === normalizeCompare(draft)
+      ) {
+        if (attempt === 0) {
+          lastIssue = "same_as_draft";
+          continue;
+        }
+        return keepManualFallback("UNCHANGED_DRAFT", "AI 润色结果与原稿几乎一致，已保留原稿");
+      }
+      return {
+        text: text.trim(),
+        model: session.apiModel,
+        providerLabel: session.providerLabel,
+        angleId: selectedAngle.id,
+      };
+    }
+
+    lastIssue = issue;
+    missingFactsList = missingDailyFacts(text, record);
+    if (
+      operation !== "refine" &&
+      issue === "missing_checked_fact" &&
+      attempt === 1 &&
+      missingFactsList.length
+    ) {
+      const improvementSet = new Set(record.improvements || []);
+      const factual = missingFactsList
+        .filter((item) => !improvementSet.has(item.label))
+        .map((item) =>
+          /[。！？]$/.test(item.wording.trim())
+            ? item.wording.trim()
+            : `${item.wording.trim()}。`,
+        );
+      const suggestions = missingFactsList
+        .filter((item) => improvementSet.has(item.label))
+        .map((item) => item.wording.trim().replace(/[。；]+$/g, ""));
+      const repairedRaw = [
+        text.trim(),
+        ...factual,
+        ...(suggestions.length ? [`建议：${suggestions.join("；")}。`] : []),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      const repaired = formatParentText(normalizeSubjectHeadings(repairedRaw), emoji);
+      if (!dailyFeedbackIssue(repaired, name, record)) {
+        return {
+          text: repaired.trim(),
+          model: session.apiModel,
+          providerLabel: session.providerLabel,
+          angleId: selectedAngle.id,
+        };
+      }
     }
   }
 
-  const issue = dailyFeedbackIssue(text, name, record);
-  if (issue) {
-    return keepManualFallback(
-      "FACT_CHECK_REJECTED",
-      "模型输出未通过事实核对（可能存在遗漏或矛盾），已自动切换本地安全模板/保留原稿",
-    );
-  }
-
-  return {
-    text: text.trim(),
-    model: session.apiModel,
-    providerLabel: session.providerLabel,
-    angleId: selectedAngle.id,
-  };
+  return keepManualFallback(
+    "FACT_CHECK_REJECTED",
+    "模型输出未通过事实核对（可能存在遗漏或矛盾），已自动切换本地安全模板/保留原稿",
+  );
 }

@@ -14,6 +14,9 @@ export interface DesktopPreviewCardProps {
   canMoveNext: boolean;
   nextPending?: Student;
   proposal?: RefineProposal | null;
+  aiOnline?: boolean | null;
+  aiNotice?: string;
+  openAiConfig?: () => void;
   onEditText: (text: string) => void;
   onPolish: () => void;
   onRefine: (instruction: string, targetSegmentIndex?: number) => void;
@@ -35,6 +38,9 @@ export function DesktopPreviewCard({
   canMoveNext,
   nextPending,
   proposal,
+  aiOnline,
+  aiNotice,
+  openAiConfig,
   onEditText,
   onPolish,
   onRefine,
@@ -149,6 +155,23 @@ export function DesktopPreviewCard({
                 <ChevronDown size={15} />
               </summary>
               <div className="preview-adjust-body">
+                {aiOnline === false && openAiConfig && (
+                  <div className="inline-ai-connect-hint">
+                    <span>未连接 AI（润色需先连接服务商）</span>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={openAiConfig}
+                    >
+                      去连接 AI
+                    </button>
+                  </div>
+                )}
+                {aiNotice && (
+                  <p className="controls-hint" role="status">
+                    {aiNotice}
+                  </p>
+                )}
                 <div className="desktop-preview-tools">
                   <button
                     type="button"

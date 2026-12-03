@@ -256,6 +256,7 @@ describe("v2.3：纯静态会话 AI 事实校验、D-01/D-03、UI-01 焦点与�
     const btn = host.querySelector('button[aria-label="本地输入法一句话语音速记"]') as HTMLButtonElement;
     const textarea = host.querySelector("#ime-test-box") as HTMLTextAreaElement;
     expect(btn).toBeTruthy();
+    expect(host.querySelector('button[aria-label*="浏览器麦克风"]')).toBeNull();
 
     await act(async () => {
       btn.click();
@@ -265,5 +266,203 @@ describe("v2.3：纯静态会话 AI 事实校验、D-01/D-03、UI-01 焦点与�
     expect(notify.mock.calls[0][0]).not.toContain("不支持");
 
     await act(async () => root.unmount());
+  });
+
+  it("纯静态直连 AI 润色/调语气：传递 wordingHints，遗漏事实时自动重试补全，复读原稿时自动重试，精修绝不破坏段落，补全后保持表情规则", async () => {
+    const payloads: Array<Record<string, unknown>> = [];
+    let scenario:
+      | "probe"
+      | "missing_then_ok"
+      | "echo_then_polished"
+      | "repair_with_emoji"
+      | "refine_no_append" = "probe";
+    let attemptIndex = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body || "{}"));
+      if (scenario === "probe") {
+        return Response.json({ choices: [{ message: { content: "连接成功" } }] });
+      }
+      const userMsg = body.messages?.find((m: { role: string }) => m.role === "user");
+      payloads.push(JSON.parse(userMsg?.content || "{}"));
+      attemptIndex++;
+
+      if (scenario === "missing_then_ok") {
+        if (attemptIndex === 1) {
+          // Misses math homeworkStatus ("作业留在学校")
+          return Response.json({
+            choices: [{ message: { content: "林小满家长您好！今天语文作业已完成，请知悉。" } }],
+          });
+        }
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content:
+                  "林小满家长您好！今天语文作业已完成，默写生字无错漏；数学作业留在学校，今晚回家记得确认一下。",
+              },
+            },
+          ],
+        });
+      }
+
+      if (scenario === "repair_with_emoji") {
+        // Mentions both subjects (passes layout check) and has no follow-up keywords (so initial format adds 📝),
+        // but omits math "未完成" & improvement "审题习惯" so auto-repair must run and strip 📝.
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: "林小满家长您好！今天语文作业已完成，数学在练习册上做题。",
+              },
+            },
+          ],
+        });
+      }
+
+      if (scenario === "refine_no_append") {
+        // Single-segment refine on paragraph 1 while paragraph 2 paraphrases a checked fact
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: "林小满家长您好，今天语文作业已完成。",
+              },
+            },
+          ],
+        });
+      }
+
+      if (attemptIndex === 1) {
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: "林小满家长您好！语文作业已完成。",
+              },
+            },
+          ],
+        });
+      }
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: "林小满家长您好！今天语文作业已完成，辛苦您知悉。",
+            },
+          },
+        ],
+      });
+    });
+
+    await connectDirectSessionProvider({
+      providerId: "deepseek",
+      apiModel: "deepseek-chat",
+      apiKey: "sk-polish-retry-test",
+    });
+
+    scenario = "missing_then_ok";
+    attemptIndex = 0;
+    const restyled = await requestDirectSessionDailyAI({
+      name: "林小满",
+      operation: "restyle",
+      style: "自然亲切",
+      length: "简短",
+      emoji: false,
+      feedback: {
+        date: "2026-12-03",
+        record: {
+          homework: "未核实",
+          subjectChecks: {
+            chinese: { homeworkStatus: "已完成", learningNote: "默写生字无错漏" },
+            math: { homeworkStatus: "作业留在学校" },
+          },
+        },
+        text: "林小满家长您好！语文作业已完成，默写生字无错漏；数学作业留在学校。",
+      },
+    });
+    expect(restyled.fallback).toBeUndefined();
+    expect(restyled.text).toContain("作业留在学校");
+    expect(restyled.text).toContain("默写生字无错漏");
+    expect(restyled.text).not.toContain("\n\n默写生字无错漏");
+    expect(payloads[0].wordingHints).toBeTruthy();
+    expect(payloads[0].requiredLearningNotes).toBeTruthy();
+    expect(payloads[1].missingFacts).toBeTruthy();
+
+    // P0-2: Auto-repair with emoji=true must strip mid-text emoji when unfinished fact is appended & group improvements
+    scenario = "repair_with_emoji";
+    attemptIndex = 0;
+    const repaired = await requestDirectSessionDailyAI({
+      name: "林小满",
+      operation: "polish",
+      style: "自然亲切",
+      length: "简短",
+      emoji: true,
+      feedback: {
+        date: "2026-12-03",
+        record: {
+          homework: "未核实",
+          improvements: ["审题习惯"],
+          subjectChecks: {
+            chinese: { homeworkStatus: "已完成" },
+            math: { homeworkStatus: "未完成" },
+          },
+        },
+        text: "林小满家长您好！语文作业已完成，数学作业未完成。",
+      },
+    });
+    expect(repaired.fallback).toBeUndefined();
+    expect(repaired.text).toContain("数学作业未完成");
+    expect(repaired.text).toContain("建议：");
+    expect(repaired.text).not.toContain("📝");
+
+    // P0-1: operation === "refine" MUST NEVER auto-append extra paragraphs
+    scenario = "refine_no_append";
+    attemptIndex = 0;
+    const refined = await requestDirectSessionDailyAI({
+      name: "林小满",
+      operation: "refine",
+      instruction: "去掉感叹号",
+      targetSegmentIndex: 0,
+      style: "自然亲切",
+      length: "简短",
+      emoji: false,
+      feedback: {
+        date: "2026-12-03",
+        record: {
+          homework: "未核实",
+          subjectChecks: {
+            chinese: { homeworkStatus: "已完成" },
+            math: { homeworkStatus: "作业留在学校" },
+          },
+        },
+        text: "林小满家长您好！语文作业已完成。\n\n数学本子放学校了。",
+      },
+    });
+    expect(refined.fallback).toBe(true);
+    expect(refined.text).toBe("林小满家长您好！语文作业已完成。\n\n数学本子放学校了。");
+
+    scenario = "echo_then_polished";
+    attemptIndex = 0;
+    const polished = await requestDirectSessionDailyAI({
+      name: "林小满",
+      operation: "polish",
+      style: "温和鼓励",
+      length: "简短",
+      emoji: false,
+      feedback: {
+        date: "2026-12-03",
+        record: {
+          homework: "未核实",
+          subjectChecks: {
+            chinese: { homeworkStatus: "已完成" },
+          },
+        },
+        text: "林小满家长您好！语文作业已完成。",
+      },
+    });
+    expect(polished.fallback).toBeUndefined();
+    expect(attemptIndex).toBe(2);
+    expect(polished.text).toContain("辛苦您知悉");
   });
 });
